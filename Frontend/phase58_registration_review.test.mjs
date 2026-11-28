@@ -1,0 +1,8 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {previewSlot} from './src/utils/semesterPlanning.js';
+const row=(id,extra={})=>({offering_id:id,semester_id:1,course_id:id,section_code:'A',offering_status:'OPEN',slot_day:'MONDAY',start_time:'09:00',end_time:'10:00',instructor_ids:[3],...extra});
+test('overlap and touching endpoints',()=>{assert.deepEqual(previewSlot([row(1),row(2)],1,'MONDAY','09:30','10:30').clashes,[{offering_id:2,kind:'INSTRUCTOR_CLASH'}]);assert.equal(previewSlot([row(1),row(2)],1,'MONDAY','10:00','11:00').clashes.length,0)});
+test('unknown relevant slot, other term and canceled excluded',()=>{let r=previewSlot([row(1),row(2,{start_time:null}),row(3,{semester_id:2}),row(4,{offering_status:'CANCELLED'})],1,'MONDAY','09:00','10:00');assert.deepEqual(r.unknown,[2]);assert.deepEqual(r.clashes,[])});
+test('invalid clock or day rejected',()=>{for(const [d,s,e] of [['MONDAY','25:00','26:00'],['FUNDAY','09:00','10:00'],['MONDAY','10:00','09:00']])assert.equal(previewSlot([row(1)],1,d,s,e),null)});
+test('same section detected without shared instructor',()=>{assert.equal(previewSlot([row(1),row(2,{course_id:1,instructor_ids:[4]})],1,'MONDAY','09:00','10:00').clashes[0].kind,'SECTION_CLASH')});
+test('planner uses unfiltered inventory',()=>{assert.match(readFileSync('src/views/admin/AdminSemesterPlannerView.vue','utf8'),/previewSlot\(report.value\?\.offerings/)});
+test('queue removal explicit confirm and allocation advisory guard',()=>{let s=readFileSync('src/views/UniversityCenterView.vue','utf8');assert.match(s,/removeQueue\(offering.value,\{ticket_id:q.ticket_id,reason,confirm:true\}/);assert.match(s,/allocation_preview!=='HEAD_ELIGIBLE_PREVIEW'/)});

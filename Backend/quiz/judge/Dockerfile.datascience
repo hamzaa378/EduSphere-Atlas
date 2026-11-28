@@ -1,0 +1,9 @@
+# Build this ONLY after phase11 baseline judge passes its own Docker tests.
+FROM edusphere-quiz-judge:phase11b
+USER root
+# Prebuilt wheels; keep packages inside the isolated judge, not the Django venv.
+RUN python3 -m pip install --no-cache-dir --only-binary=:all: \
+    numpy==2.2.6 pandas==2.3.3 scipy==1.16.2 scikit-learn==1.7.2 \
+    matplotlib==3.10.7 seaborn==0.13.2 statsmodels==0.14.5
+ENV EDUSPHERE_DS_IMAGE=1 MPLBACKEND=Agg MPLCONFIGDIR=/tmp/matplotlib-cache XDG_CACHE_HOME=/tmp/.cache OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+USER 10001:10001

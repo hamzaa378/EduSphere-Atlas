@@ -1,0 +1,27 @@
+<script setup>
+import AssessmentGovernance from './AssessmentGovernance.vue'
+import { ref,onMounted,onBeforeUnmount,watch } from 'vue'
+import { api } from '../../services/api.js'
+import { university as u } from '../../services/university.js'
+import { getAuthEpoch } from '../../services/http.js'
+const props=defineProps({offering:{type:[String,Number],required:true}})
+const assignments=ref([]),exams=ref([]),aid=ref(''),eid=ref(''),deadline=ref(null),newDue=ref(''),reason=ref(''),extra=ref(30),result=ref(null),busy=ref(false),error=ref(''),message=ref('')
+let active=true;onBeforeUnmount(()=>active=false)
+watch(aid,()=>{deadline.value=null;newDue.value='';reason.value='';message.value='';error.value=''}, {flush:'sync'})
+watch([eid,extra],()=>result.value=null,{flush:'sync'})
+const rows=d=>Array.isArray(d)?d:d?.results||d?.items||[]
+async function run(fn){if(busy.value)return;busy.value=true;error.value='';message.value='';const epoch=getAuthEpoch(),ok=()=>active&&epoch===getAuthEpoch();try{await fn(ok)}catch(e){if(ok())error.value=e?.message||'Request failed.'}finally{if(ok())busy.value=false}}
+async function load(){assignments.value=[];exams.value=[];aid.value='';eid.value='';await run(async ok=>{const d=await Promise.allSettled([api.assignments.listOffering(props.offering),api.exams.list(props.offering)]);if(ok()){if(d[0].status==='fulfilled')assignments.value=rows(d[0].value);if(d[1].status==='fulfilled')exams.value=rows(d[1].value);if(d.some(r=>r.status==='rejected'))error.value='Some inventory requests failed. Reload before relying on the lists.'}})}
+async function getDue(){deadline.value=null;await run(async ok=>{const d=await u.deadline(aid.value);if(ok()){deadline.value=d;newDue.value=d.due_local.slice(0,16);reason.value=''}})}
+async function extend(){const d=deadline.value;if(!d||!newDue.value||reason.value.trim().length<10||!window.confirm('Extend this deadline for every student in the offering? This does not change marks.'))return;const target=`${newDue.value}:00.000000`;await run(async ok=>{const saved=await u.extendDeadline(aid.value,{expected_due_local:d.due_local,new_due_local:target,reason:reason.value.trim(),confirm:true});if(ok()){deadline.value=null;reason.value='';message.value=`Class deadline extended to ${saved.due_local}. Reload current deadline.`}})}
+async function preview(){result.value=null;await run(async ok=>{const d=await u.accommodation(eid.value,{extra_minutes:Number(extra.value)});if(ok())result.value=d})}
+onMounted(load)
+</script>
+<template>
+<section class="planning"><h2>Assessment planning</h2><p>Manage class-wide deadlines and calculate potential exam accommodations using existing authenticated services. Individual accommodations and quiz timer changes are not applied here.</p><button class="btn btn-soft" :disabled="busy" @click="load">Reload assessment inventory</button><p v-if="busy" role="status">Working with academic server…</p><p v-if="error" role="alert">{{error}}</p><p v-if="message" role="status">{{message}}</p>
+<AssessmentGovernance :offering="props.offering" /><article><h3>Class-wide assignment deadline extension</h3><label>Assignment<select v-model="aid" :disabled="busy"><option disabled value="">Choose assignment</option><option v-for="a in assignments" :key="a.assignment_id" :value="a.assignment_id">{{a.assignment_title}}</option></select></label><button class="btn btn-soft" :disabled="busy||!aid" @click="getDue">Review current deadline</button><template v-if="deadline"><p>Current deadline: {{deadline.due_local}} · Database time: {{deadline.now_local}}</p><p>Semester ends {{deadline.term_end}} · Offering {{deadline.offering_status}}</p><label>New deadline (database local time, not your browser timezone)<input type="datetime-local" v-model="newDue" :disabled="busy"></label><label>Reason (10–200 characters)<textarea v-model="reason" maxlength="200" :disabled="busy" rows="2"/></label><button class="btn btn-primary" :disabled="busy||!newDue||reason.trim().length<10||deadline.offering_status!=='OPEN'" @click="extend">Extend for entire offering</button></template></article>
+<article><h3>Exam extra-time planning (preview only)</h3><label>Exam<select v-model="eid" :disabled="busy"><option disabled value="">Choose exam</option><option v-for="e in exams" :key="e.exam_id" :value="e.exam_id">{{e.exam_title}}</option></select></label><label>Extra minutes<input type="number" min="0" max="240" step="1" v-model.number="extra" :disabled="busy"></label><button class="btn btn-primary" :disabled="busy||!eid||!Number.isInteger(extra)||extra<0||extra>240" @click="preview">Calculate proposed end time</button><template v-if="result"><p>Standard end: {{result.standard_end_local}}</p><p>Proposed end: {{result.proposed_end_local}}</p><p v-if="result.crosses_midnight">Review next-day schedule conflict.</p><p>{{result.note}}</p></template></article></section>
+</template>
+<style scoped>
+.planning,article{display:grid;gap:.8rem}article{border:1px solid #8795a54f;border-radius:10px;padding:1rem}label{display:grid;gap:.35rem}h2,h3,p{margin:0}button{justify-self:start}input,select,textarea{color:inherit;background:transparent;border:1px solid #8795a5;border-radius:7px;padding:.6rem;font:inherit;max-width:100%}select option{background:#fff;color:#172033}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #0ea5e9;outline-offset:2px}button:disabled{opacity:.55;cursor:not-allowed}
+</style>

@@ -1,0 +1,15 @@
+# OPTIONAL Phase 12-13 teaching libraries. Never replace the passing base judge
+# until the new image passes all 10-language regression and package smoke tests.
+# Build context: Backend/quiz/judge
+FROM edusphere-quiz-judge:phase11b
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libsqlite3-dev zlib1g-dev php-sqlite3 php-mbstring php-xml php-curl \
+    ruby-json libjson-perl libcommons-lang3-java libgoogle-gson-java node-lodash \
+    && rm -rf /var/lib/apt/lists/*
+# New trusted entrypoint supports classpath/PHP extensions/Ruby gems/C links only
+# in this image. The verified base judge remains byte-for-byte unchanged.
+COPY worker.py /opt/edusphere/worker.py
+ENV EDUSPHERE_LIBRARY_MODE=1
+USER 10001:10001
+WORKDIR /tmp

@@ -1,0 +1,16 @@
+<script setup>
+import {ref,watch,computed,onBeforeUnmount} from 'vue'
+import {university as u} from '../../services/university.js'
+import {getAuthEpoch} from '../../services/http.js'
+const props=defineProps({assignmentId:[Number,String],rows:{type:Array,default:()=>[]}})
+const selected=ref(''),raw=ref(''),rate=ref(10),cap=ref(50),grace=ref(0),result=ref(null),error=ref(''),busy=ref(false)
+const choices=computed(()=>props.rows.filter(r=>r.submission_status!=='DRAFT'))
+let generation=0
+function clear(){generation++;result.value=null;error.value='';busy.value=false}
+watch(()=>props.assignmentId,()=>{selected.value='';raw.value='';clear()},{flush:'sync'})
+watch([selected,raw,rate,cap,grace,choices],clear,{flush:'sync'});onBeforeUnmount(clear)
+const valid=computed(()=>props.assignmentId&&choices.value.some(r=>String(r.submission_id)===selected.value)&&[raw.value,rate.value,cap.value,grace.value].every(v=>v!==''&&Number.isFinite(Number(v))&&Number(v)>=0)&&Number(rate.value)<=100&&Number(cap.value)<=100&&Number.isInteger(Number(grace.value))&&Number(grace.value)<=10080)
+async function calculate(){if(!valid.value||busy.value)return;clear();const g=generation,epoch=getAuthEpoch(),a=props.assignmentId,s=selected.value;const current=()=>g===generation&&epoch===getAuthEpoch()&&a===props.assignmentId&&s===selected.value;busy.value=true;try{const d=await u.latePenalty(a,s,{raw_marks:Number(raw.value),percent_per_day:Number(rate.value),maximum_percent:Number(cap.value),grace_minutes:Number(grace.value)});if(current())result.value=d}catch(e){if(current())error.value=e.message||'Preview unavailable.'}finally{if(current())busy.value=false}}
+</script>
+<template><section class="penalty"><h4>Late penalty preview</h4><p>Hypothetical deduction from earned marks using the stored deadline and submission timestamp. Does not save feedback or marks.</p><label>Saved submission<select v-model="selected" class="select"><option value="">Select version</option><option v-for="r in choices" :key="r.submission_id" :value="String(r.submission_id)">{{r.student_name||'Student'}} · V{{r.submission_version}} · {{r.submission_id}}</option></select></label><div class="fields"><label>Raw marks<input class="input" type="number" min="0" step="0.01" v-model="raw"></label><label>Percent per started late day<input class="input" type="number" min="0" max="100" step="0.01" v-model="rate"></label><label>Maximum penalty percent<input class="input" type="number" min="0" max="100" step="0.01" v-model="cap"></label><label>Grace minutes<input class="input" type="number" min="0" max="10080" step="1" v-model="grace"></label></div><button type="button" class="btn btn-soft" :disabled="!valid||busy" @click="calculate">{{busy?'Calculating…':'Calculate preview'}}</button><p v-if="error" role="alert">{{error}}</p><p v-if="result" role="status">{{result.late_days}} started late day(s) · {{result.penalty_percent}}% deduction · {{result.raw_marks}} − {{result.deduction}} = {{result.proposed_marks}} proposed marks. Not saved.</p></section></template>
+<style scoped>.penalty{border:1px solid #8795a54f;border-radius:10px;padding:1rem;display:grid;gap:.7rem;margin:1rem 0}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem}label{display:grid;gap:.3rem}h4,p{margin:0}button{justify-self:start}</style>

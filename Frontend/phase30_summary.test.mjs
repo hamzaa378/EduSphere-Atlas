@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {summarizeStudentQuizActivity} from './src/utils/phase30QuizSummary.js';
+test('summary uses visibility rather than raw marks',()=>{const attempts=[{marks_visible:false,marks_obtained:99,answer_review_visible:false},{marks_visible:true,marks_obtained:55,answer_review_visible:true}];assert.deepEqual(summarizeStudentQuizActivity(attempts,[{appeal_status:'PENDING'},{appeal_status:'DECIDED'}]),{submitted:2,marksVisible:1,reviewAvailable:1,appealsOpen:1})});
+test('invalid data becomes empty counts without leaking underlying rows',()=>{assert.deepEqual(summarizeStudentQuizActivity(null,null),{submitted:0,marksVisible:0,reviewAvailable:0,appealsOpen:0})});

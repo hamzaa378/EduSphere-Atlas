@@ -1,0 +1,31 @@
+name: Atlas source checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/test_install.py
+      - run: python scripts/test_backend.py
+      - run: python -m compileall -q Backend Database scripts
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+      - run: npm ci --include=optional
+      - run: node --test ./*.test.mjs src/utils/*.test.mjs
+      - run: node validate_vue.mjs
+      - run: npm run build

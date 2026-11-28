@@ -1,0 +1,68 @@
+/** Import up to 50 new questions. Never treat downloaded inventory as an answer key. */
+export const MCQ_IMPORT_HEADERS = ['question_text','topic','option_a','option_b','option_c','option_d','correct_option']
+
+export function parseQuotedCsv(text) {
+  if (typeof text !== 'string' || text.length > 250_000) throw new Error('CSV must be under 250 KB.')
+  const rows = [], row = []
+  let field = '', quoted = false
+  const src = text.replace(/^\uFEFF/, '')
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]
+    if (c === '"') {
+      if (quoted && src[i+1] === '"') {field += '"'; i++}
+      else if (quoted) quoted = false
+      else if (!field.length) quoted = true
+      else throw new Error(`Unexpected quote at character ${i+1}.`)
+    } else if (quoted) field += c
+    else if (c === ',') {row.push(field); field = ''}
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && src[i+1] === '\n') i++
+      row.push(field); field = ''
+      if (row.some(x => x.trim())) rows.push([...row])
+      row.length = 0
+    } else field += c
+  }
+  if (quoted) throw new Error('CSV contains an unclosed quoted field.')
+  if (row.length || field) {row.push(field);if (row.some(x=>x.trim())) rows.push([...row])}
+  if (!rows.length) throw new Error('CSV is empty.')
+  return rows
+}
+
+export function parseQuestionImport(filename, content) {
+  if (typeof content !== 'string' || content.length > 250_000) throw new Error('Question file must be under 250 KB.')
+  let questions
+  if (/\.json$/i.test(filename)) {
+    const data = JSON.parse(content.replace(/^\uFEFF/, ''))
+    questions = Array.isArray(data) ? data : data?.questions
+    if (!Array.isArray(questions)) throw new Error('JSON must be an array or contain a questions array.')
+  } else if (/\.csv$/i.test(filename)) {
+    const rows = parseQuotedCsv(content)
+    const keys = rows.shift().map(x=>x.trim().toLowerCase())
+    if (keys.join('|') !== MCQ_IMPORT_HEADERS.join('|')) throw new Error(`CSV headers must be: ${MCQ_IMPORT_HEADERS.join(', ')}`)
+    questions = rows.map((row, i) => {
+      if (row.length !== keys.length) throw new Error(`CSV row ${i+2} has an incorrect number of columns.`)
+      const entry = Object.fromEntries(keys.map((key, n) => [key, row[n].trim()]))
+      if (!/^[A-D]$/i.test(entry.correct_option)) throw new Error(`CSV row ${i+2}: correct_option must be A, B, C or D.`)
+      return {question_type:'MCQ_SINGLE',question_text:entry.question_text,topic:entry.topic,
+        options:['a','b','c','d'].map(letter=>({text:entry[`option_${letter}`],correct:letter===entry.correct_option.toLowerCase()}))}
+    })
+  } else throw new Error('Use a .csv (MCQ) or .json (MCQ or coding) file.')
+  if (questions.length < 1 || questions.length > 50) throw new Error('Import 1–50 questions per file.')
+  return {questions}
+}
+
+export function exampleQuestionImport() {
+  return JSON.stringify({questions:[
+    {question_type:'MCQ_SINGLE',question_text:'Which data structure is FIFO?',topic:'Data structures',options:[
+      {text:'Stack',correct:false},{text:'Queue',correct:true},{text:'Tree',correct:false},{text:'Set',correct:false}]},
+    {question_type:'CODING',question_text:'Print the value of the integer provided on standard input.',topic:'Input output',
+      coding_config:{languages:['python'],tests:[{input:'4',expected_output:'4',weight:1,hidden:false},{input:'10',expected_output:'10',weight:1,hidden:true}]}}
+  ]},null,2)
+}
+
+/** Ready-to-edit template for four-choice MCQ spreadsheets. */
+export function exampleQuestionCsv() {
+  return [MCQ_IMPORT_HEADERS.join(','),
+    '"Which data structure is FIFO?","Data structures","Stack","Queue","Tree","Set","B"',
+    '"What is 2 + 2?","Arithmetic","3","5","4","6","C"'].join('\r\n')+'\r\n'
+}

@@ -1,0 +1,48 @@
+"""Short-lived JWTs bound to an Oracle-backed revocable browser session."""
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+import jwt
+from django.conf import settings
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def create_access_token(user, *, sid: str):
+    now = _now()
+    payload = {
+        'sub': str(int(user['user_id'])),
+        'sid': sid,
+        'type': 'access',
+        'iat': now,
+        'exp': now + timedelta(minutes=settings.JWT_ACCESS_MINUTES),
+        'jti': str(uuid4()),
+    }
+    # Role and email must be loaded freshly from LMS_USER at authorization.
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm='HS256')
+
+
+def create_refresh_token(user, *, sid: str, generation: int):
+    now = _now()
+    payload = {
+        'sub': str(int(user['user_id'])),
+        'sid': sid,
+        'gen': generation,
+        'type': 'refresh',
+        'iat': now,
+        'exp': now + timedelta(days=settings.JWT_REFRESH_DAYS),
+        'jti': str(uuid4()),
+    }
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm='HS256')
+
+
+def decode_token(token: str, expected_type: str):
+    payload = jwt.decode(
+        token, settings.JWT_SECRET, algorithms=['HS256'],
+        options={'require': ['exp', 'iat', 'sub', 'jti', 'sid', 'type']},
+    )
+    if payload.get('type') != expected_type:
+        raise jwt.InvalidTokenError('Incorrect token type.')
+    return payload

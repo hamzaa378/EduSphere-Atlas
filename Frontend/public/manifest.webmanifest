@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "EduSphere Atlas",
+  "short_name": "EduSphere",
+  "description": "Academic courses, practice and learning paths",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#172554",
+  "icons": [
+    {"src":"/icons/edusphere-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"/icons/edusphere-512.png","sizes":"512x512","type":"image/png"}
+  ]
+}

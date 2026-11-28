@@ -1,0 +1,205 @@
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
+
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "dev-only-change-me")
+DEBUG = os.getenv("DEBUG", "False").lower() == "true"
+# Fail closed on a production startup with known development signing keys.
+# Development installations continue to work with their current .env files.
+if not DEBUG and SECRET_KEY in ('dev-only-change-me', '', 'django-insecure'):
+    raise RuntimeError('Configure a unique DJANGO_SECRET_KEY before disabling DEBUG.')
+
+ALLOWED_HOSTS = [
+    x.strip()
+    for x in os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+    if x.strip()
+]
+
+INSTALLED_APPS = [
+    "corsheaders",
+    "rest_framework",
+    "core",
+    "accounts",
+    "academics",
+    "assignments",
+    "attendance",
+    "quiz",
+    "materials",
+    "announcements",
+    "exams",
+    "gpa",
+    "reports",
+    "administration",
+    "insights",
+    "collaboration",
+    "learning",
+    "grade_appeals",
+    "academic_suite",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "core.security_headers.PrivateAPIResponseMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "database.middleware.OracleRequestScopeMiddleware",
+]
+
+ROOT_URLCONF = "edusphere.urls"
+
+TEMPLATES = []
+
+WSGI_APPLICATION = "edusphere.wsgi.application"
+ASGI_APPLICATION = "edusphere.asgi.application"
+
+# EduSphere application data is accessed through Oracle ODBC/pyodbc.
+# Django's ORM is deliberately not allowed to create or migrate the
+# original 37 core tables, plus opt-in Phase 15 collaboration relations.
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.dummy",
+    }
+}
+
+LANGUAGE_CODE = "en-us"
+
+# The Oracle schema uses TIMESTAMP without time zone and the project
+# operates in India. Keep application-local timestamps consistent.
+TIME_ZONE = "Asia/Kolkata"
+USE_I18N = True
+USE_TZ = False
+
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+CORS_ALLOWED_ORIGINS = [
+    x.strip()
+    for x in os.getenv(
+        "CORS_ALLOWED_ORIGINS",
+        "http://localhost:5173"
+    ).split(",")
+    if x.strip()
+]
+
+REST_FRAMEWORK = {
+
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "accounts.authentication.LMSJWTAuthentication",
+    ],
+
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+    ],
+
+    "DEFAULT_RENDERER_CLASSES": [
+        "rest_framework.renderers.JSONRenderer",
+    ],
+
+    "UNAUTHENTICATED_USER": None,
+    # Do not trust client-controlled X-Forwarded-For in authentication throttles.
+    # Configure trusted proxy handling separately for a real reverse proxy.
+    "NUM_PROXIES": 0,
+    "DEFAULT_THROTTLE_RATES": {
+        "judge_exec": "120/hour",
+        "judge_preflight": "30/hour",
+    },
+
+    "EXCEPTION_HANDLER":
+        "core.exception_handler.edusphere_exception_handler",
+}
+
+ORACLE_SCHEMA = os.getenv("ORACLE_SCHEMA", "EDUSPHERE_OWNER").upper().strip()
+if not ORACLE_SCHEMA.replace("_", "").isalnum():
+    raise RuntimeError("ORACLE_SCHEMA must contain only letters, digits and underscores.")
+
+JWT_SECRET = os.getenv("JWT_SECRET", SECRET_KEY)
+if not DEBUG and JWT_SECRET in ('dev-only-change-me', '', 'django-insecure'):
+    raise RuntimeError('Configure a unique JWT_SECRET for production.')
+JWT_ACCESS_MINUTES = int(os.getenv("JWT_ACCESS_MINUTES", "30"))
+JWT_REFRESH_DAYS = int(os.getenv("JWT_REFRESH_DAYS", "7"))
+# ---------------------------------------
+# Commit 3.5
+# Application Logging Configuration
+# ---------------------------------------
+
+LOGGING = {
+
+    "version": 1,
+
+    "disable_existing_loggers": False,
+
+
+    "handlers": {
+
+        "console": {
+            "class": "logging.StreamHandler",
+        },
+
+    },
+
+
+    "root": {
+
+        "handlers": [
+            "console"
+        ],
+
+        "level": "INFO",
+
+    },
+
+}
+
+# Enabled only after installing the isolated coding judge image.
+# Deadline emails are disabled until an operator explicitly configures SMTP
+# and schedules the opt-in-only daily management command.
+EMAIL_BACKEND = os.getenv('EMAIL_BACKEND','django.core.mail.backends.console.EmailBackend')
+EMAIL_HOST = os.getenv('EMAIL_HOST','localhost')
+EMAIL_PORT = int(os.getenv('EMAIL_PORT','587'))
+EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS','false').lower() == 'true'
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER','')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD','')
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL','')
+
+QUIZ_JUDGE_ENABLED = os.getenv("QUIZ_JUDGE_ENABLED", "false").strip().lower() == "true"
+QUIZ_JUDGE_IMAGE = os.getenv("QUIZ_JUDGE_IMAGE", "edusphere-quiz-judge:phase10")
+# Optional, independently built DS image. Disabled unless the operator opts in.
+QUIZ_JUDGE_DATA_SCIENCE_ENABLED = os.getenv("QUIZ_JUDGE_DATA_SCIENCE_ENABLED", "false").strip().lower() == "true"
+QUIZ_JUDGE_DATA_SCIENCE_IMAGE = os.getenv("QUIZ_JUDGE_DATA_SCIENCE_IMAGE", "edusphere-quiz-judge:phase11-ds")
+
+# Phase 13: opt-in teaching libraries. No client may select a Docker image or
+# install arbitrary dependencies. Keep OFF until the image passes its smoke gate.
+QUIZ_JUDGE_LIBRARIES_ENABLED = os.getenv("QUIZ_JUDGE_LIBRARIES_ENABLED", "false").strip().lower() == "true"
+QUIZ_JUDGE_LIBRARIES_IMAGE = os.getenv("QUIZ_JUDGE_LIBRARIES_IMAGE", "edusphere-quiz-judge:phase1213-libs")
+
+# Phase40: disabled by default; restart all workers after private configuration edits.
+from academics.registration_config import parse_config as _parse_registration_config
+EDU40_REGISTRATION_POLICIES = _parse_registration_config(os.getenv('EDU40_REGISTRATION_POLICIES_JSON', '{}'))
+
+# Enable ONLY after Migration 27 owner verification. All old paths work on Migration 26.
+EDU41_REGISTRATION_ENABLED = os.getenv("EDU41_REGISTRATION_ENABLED", "0") == "1"
+
+# Phase43 opt-in: reject known same-semester scheduled-exam overlaps.
+EDU43_STRICT_EXAM_CONFLICTS = os.getenv("EDU43_STRICT_EXAM_CONFLICTS", "0") == "1"
+
+# Migration 28 academic extension; opt-in only after native verification.
+EDU45_ACADEMIC_ENABLED = os.getenv("EDU45_ACADEMIC_ENABLED", "0") == "1"
+
+# Migration 30: keep disabled until native migration verification.
+EDU47_HOLDS_ENABLED = os.getenv("EDU47_HOLDS_ENABLED", "0") == "1"
+
+# Explicit developer-only opt-in after isolated native transfer acceptance.
+EDU65_TRANSFER_WRITES_ENABLED = os.getenv("EDU65_TRANSFER_WRITES_ENABLED", "0") == "1"
+
+# Migration 31 candidate; disabled by default.
+EDU67_PERSISTENCE_ENABLED = os.getenv("EDU67_PERSISTENCE_ENABLED", "0") == "1"
+
+EDU69_INSTITUTIONAL_ENABLED = os.getenv("EDU69_INSTITUTIONAL_ENABLED", "0") == "1"
+
+# Required UI/service capability after verified Migration33; database guards are always active.
+EDU73_GRADE_GOVERNANCE_ENABLED = os.getenv("EDU73_GRADE_GOVERNANCE_ENABLED", "0") == "1"
+
+# Migration34 activation (never automatically applies DDL).
+EDU75_FINAL_WORKFLOWS_ENABLED = os.getenv("EDU75_FINAL_WORKFLOWS_ENABLED", "0") == "1"

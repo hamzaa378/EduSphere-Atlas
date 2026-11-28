@@ -1,0 +1,90 @@
+"""Strictly authenticated, read-only Phase 3 API endpoints."""
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from accounts.authentication import LMSJWTAuthentication
+from .services import offering_analytics, offering_integrity, schedule, practice_recommendations, offering_learning_trends, offering_topic_mastery, offering_topic_trajectory
+
+
+class InsightView(APIView):
+    authentication_classes = [LMSJWTAuthentication]
+    permission_classes = [IsAuthenticated]
+    http_method_names = ['get', 'head', 'options']
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response['Cache-Control'] = 'private, no-store, max-age=0'
+        response['Pragma'] = 'no-cache'
+        return response
+
+
+from .phase55_tasks import enrich_student_schedule
+
+
+class DeadlineScheduleView(InsightView):
+    def get(self, request):
+        offering = request.query_params.get('offering_id')
+        report = schedule(request.user, offering)
+        if request.user.role == 'STUDENT' and offering in (None, ''):
+            report = enrich_student_schedule(request.user, report)
+        return Response(report)
+
+
+class OfferingAnalyticsView(InsightView):
+    def get(self, request, offering_id):
+        return Response(offering_analytics(request.user, offering_id))
+
+
+class OfferingIntegrityView(InsightView):
+    def get(self, request, offering_id):
+        return Response(offering_integrity(request.user, offering_id))
+
+
+class PracticeRecommendationsView(InsightView):
+    def get(self, request):
+        return Response(practice_recommendations(request.user, request.query_params.get('offering_id')))
+
+
+class OfferingLearningTrendsView(InsightView):
+    def get(self, request, offering_id):
+        return Response(offering_learning_trends(request.user, offering_id))
+
+
+class OfferingTopicMasteryView(InsightView):
+    def get(self, request, offering_id):
+        return Response(offering_topic_mastery(request.user, offering_id))
+
+
+class OfferingTopicTrajectoryView(InsightView):
+    def get(self, request, offering_id):
+        return Response(offering_topic_trajectory(request.user, offering_id))
+
+
+class DeadlineReminderPreferencesView(InsightView):
+    http_method_names=['get','patch','head','options']
+    def get(self,request):
+        from .reminders import preference
+        return Response(preference(request.user))
+    def patch(self,request):
+        from .reminders import set_preference
+        return Response(set_preference(request.user,request.data.get('email_opt_in')))
+
+
+class ResourceLibraryView(InsightView):
+    def get(self,request):
+        from .phase64_productivity import resource_library
+        p=request.query_params
+        from .phase67_repository import enabled
+        from core.exceptions import ValidationError
+        saved=p.get('saved_only','0')
+        if saved not in ('0','1'):raise ValidationError('Invalid bookmark filter.')
+        return Response(resource_library(request.user,p.get('search',''),p.get('kind','ALL'),p.get('before_id'),bookmarks_enabled=enabled(),saved_only=saved=='1'))
+
+
+class HistoricalTasksView(InsightView):
+    def get(self,request):
+        from .phase64_productivity import historical_tasks
+        from academic_suite.phase69_repository import enabled
+        from academic_suite.phase75_repository import enabled as final_enabled
+        p=request.query_params
+        return Response(historical_tasks(request.user,p.get('days','90'),p.get('kind','ALL'),p.get('progress','ALL'),p.get('offset','0'),extensions_enabled=enabled(),revocations_enabled=final_enabled()))

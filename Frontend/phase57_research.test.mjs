@@ -1,0 +1,11 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {filterResearch,mappingCoverage} from './src/utils/phase57Research.js'
+const rows=[{title:'Thesis A',student_id:1,semester_id:2,supervisor_id:3,status:'ACTIVE',project_kind:'THESIS',overdue_count:1,revision_count:1,ready_to_complete:false},{title:'Project B',student_id:2,semester_id:2,supervisor_id:4,status:'ACTIVE',project_kind:'CAPSTONE',overdue_count:0,revision_count:0,ready_to_complete:true}]
+test('research filters combine scope, status and query',()=>{assert.deepEqual(filterResearch(rows,'thesis','OVERDUE','3'),[rows[0]]);assert.deepEqual(filterResearch(rows,'','READY'),[rows[1]]);assert.equal(filterResearch(rows,'','REVISION','4').length,0)})
+test('empty research results',()=>assert.deepEqual(filterResearch(null),[]))
+test('mapping coverage reports stale, unused and incomplete links separately',()=>{const r=mappingCoverage([{component_ids:[1,9],plo_codes:['P1','OLD']},{component_ids:[],plo_codes:['P2']}],[1,2],[{code:'P1'},{code:'P2'},{code:'P3'}]);assert.deepEqual(r.invalid,[{index:0,staleIds:[9],staleCodes:['OLD']}]);assert.deepEqual(r.unmappedComponents,[2]);assert.deepEqual(r.unmappedProgramOutcomes,[{code:'P3'}]);assert.equal(r.incomplete,1)})
+test('complete mapping has no stale or incomplete links',()=>{const r=mappingCoverage([{component_ids:[1],plo_codes:['P1']}],[1],[{code:'P1'}]);assert.equal(r.incomplete,0);assert.equal(r.invalid.length,0)})
+test('scope and auth controls wired',()=>{const s=readFileSync(new URL('./src/components/university/ResearchWorkspace.vue',import.meta.url),'utf8');assert.match(s,/u.projects\(semester.value\)/);assert.match(s,/getAuthEpoch/);assert.match(s,/summary.value=null/);assert.match(s,/ready_to_complete/);const api=readFileSync(new URL('./src/services/university.js',import.meta.url),'utf8');assert.match(api,/suiteTerm\(n\).*research-projects/);})
+test('outdated links explicitly removed, not silently saved',()=>{const s=readFileSync(new URL('./src/components/university/OutcomeEditor.vue',import.meta.url),'utf8');assert.match(s,/removeStale\(f.index\)/);assert.match(s,/coverage.value.invalid.length\|\|coverage.value.incomplete/);assert.match(s,/Mapping coverage is not attainment/);})

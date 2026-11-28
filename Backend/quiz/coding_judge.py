@@ -1,0 +1,291 @@
+"""Safe quiz programming grader client. Student code is NEVER executed by Django.
+
+Requires the separately built, locked-down Docker judge image. This module
+validates all data before passing it to the sandbox and rejects unavailable
+judge infrastructure rather than silently awarding zero marks.
+"""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import uuid
+from quiz.project_bundle import unpack
+from decimal import Decimal, ROUND_HALF_UP
+
+# Central trusted language catalog. Student payloads never supply commands or packages.
+LANGUAGE_CATALOG = json.loads((Path(__file__).parent / 'judge' / 'languages.json').read_text(encoding='utf-8'))
+LANGUAGES = tuple(item['code'] for item in LANGUAGE_CATALOG)
+MAX_CODE_CHARS = 40000
+MAX_CONFIG_BYTES = 128000
+MAX_TESTS = 20
+MAX_INPUT_CHARS = 4096
+MAX_OUTPUT_CHARS = 8192
+
+
+def _select_judge_image(language, settings):
+    """Never use a client-controlled image; DS is an explicit operator setting."""
+    ds = (language == 'python' and bool(getattr(settings, 'QUIZ_JUDGE_DATA_SCIENCE_ENABLED', False)))
+    image = (getattr(settings, 'QUIZ_JUDGE_DATA_SCIENCE_IMAGE', 'edusphere-quiz-judge:phase11-ds')
+             if ds else getattr(settings, 'QUIZ_JUDGE_IMAGE', 'edusphere-quiz-judge:phase10'))
+    if not isinstance(image, str) or not image or image.startswith("-") or any(c.isspace() for c in image):
+        raise JudgeUnavailable('Invalid trusted Docker image configuration.')
+    return image, ds
+
+
+class CodingConfigurationError(ValueError):
+    pass
+
+
+class JudgeUnavailable(RuntimeError):
+    pass
+
+
+def validate_config(value):
+    if not isinstance(value, dict):
+        raise CodingConfigurationError("Coding configuration must be an object.")
+    allowed = value.get("languages")
+    if not isinstance(allowed, list) or not allowed or len(set(map(str, allowed))) != len(allowed):
+        raise CodingConfigurationError("Select distinct programming languages.")
+    if any(x not in LANGUAGES for x in allowed):
+        raise CodingConfigurationError("Unsupported language. Choose from: " + ", ".join(LANGUAGES))
+    tests = value.get("tests")
+    if not isinstance(tests, list) or not (1 <= len(tests) <= MAX_TESTS):
+        raise CodingConfigurationError("Provide between 1 and 20 test cases.")
+    cleaned = []
+    for index, case in enumerate(tests, start=1):
+        if not isinstance(case, dict):
+            raise CodingConfigurationError(f"Test {index} must be an object.")
+        inp, expected = case.get("input"), case.get("expected_output")
+        if not isinstance(inp, str) or len(inp) > MAX_INPUT_CHARS:
+            raise CodingConfigurationError(f"Test {index}: input must be text up to 4096 characters.")
+        if not isinstance(expected, str) or len(expected) > MAX_OUTPUT_CHARS:
+            raise CodingConfigurationError(f"Test {index}: output must be text up to 8192 characters.")
+        weight = case.get("weight", 1)
+        if type(weight) is not int or not (1 <= weight <= 100):
+            raise CodingConfigurationError(f"Test {index}: weight must be 1–100.")
+        if type(case.get("hidden", True)) is not bool:
+            raise CodingConfigurationError(f"Test {index}: hidden must be boolean.")
+        cleaned.append({"input": inp, "expected_output": expected,
+                        "weight": weight, "hidden": case.get("hidden", True)})
+    normalized = {"languages": [x for x in LANGUAGES if x in allowed], "tests": cleaned}
+    encoded = json.dumps(normalized, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > MAX_CONFIG_BYTES:
+        raise CodingConfigurationError("Coding test configuration exceeds 128 KB.")
+    return normalized
+
+
+def parse_config(raw):
+    if not raw:
+        raise CodingConfigurationError("Instructor has not configured coding test cases.")
+    try:
+        data = json.loads(str(raw))
+    except (TypeError, ValueError) as exc:
+        raise CodingConfigurationError("Stored coding configuration is invalid.") from exc
+    return validate_config(data)
+
+
+def validate_submission(value, languages):
+    if not isinstance(value, dict):
+        raise CodingConfigurationError("Coding answer must contain language and code.")
+    language, code = value.get("language"), value.get("code")
+    if language not in LANGUAGES or language not in languages:
+        raise CodingConfigurationError("This programming language is not enabled for the question.")
+    try:
+        unpack(language, code)
+    except ValueError as exc:
+        raise CodingConfigurationError(str(exc)) from exc
+    return {"language": language, "code": code}
+
+
+def evaluate_code(raw_config, raw_answer, max_marks):
+    """Return (Decimal marks, fully_correct, safe note) or raise on infrastructure errors.
+
+    The Docker image is a trusted *configuration*, not supplied by students.
+    No keys, secrets, Oracle connection info, or project files are mounted.
+    """
+    config = parse_config(raw_config)
+    try:
+        answer = json.loads(raw_answer or "null")
+    except (TypeError, ValueError):
+        return Decimal("0"), False, "Invalid coding submission."
+    try:
+        answer = validate_submission(answer, config["languages"])
+    except CodingConfigurationError as exc:
+        return Decimal("0"), False, str(exc)[:200]
+    if not answer["code"].strip():
+        return Decimal("0"), False, "No code submitted."
+
+    try:
+        from django.conf import settings
+        enabled = bool(getattr(settings, "QUIZ_JUDGE_ENABLED", False))
+        image, ds = _select_judge_image(answer['language'], settings)
+    except ImportError:
+        enabled, image, ds = False, "edusphere-quiz-judge:phase7", False
+    if not enabled or not shutil.which("docker"):
+        raise JudgeUnavailable("Coding judge is not enabled or Docker is unavailable.")
+    if not isinstance(image, str) or not image or image.startswith("-") or any(c.isspace() for c in image):
+        raise JudgeUnavailable("Invalid trusted Docker judge image configuration.")
+    try:
+        max_marks = Decimal(str(max_marks))
+    except (TypeError, ValueError, ArithmeticError) as exc:
+        raise CodingConfigurationError("Invalid maximum marks for coding question.") from exc
+    if not max_marks.is_finite() or max_marks < 0 or max_marks > Decimal('999999.99'):
+        raise CodingConfigurationError("Invalid maximum marks for coding question.")
+    payload = json.dumps({"language": answer["language"], "code": answer["code"],
+                          "tests": config["tests"]}, ensure_ascii=False)
+    name = "edusphere-judge-" + uuid.uuid4().hex
+    argv = ["docker", "run", "--pull=never", "--rm", "--init", "-i", "--name", name,
+            "--network=none", "--read-only", "--cpus=1", "--memory=2048m" if ds else "--memory=1024m",
+            "--memory-swap=2048m" if ds else "--memory-swap=1024m", "--pids-limit=64", "--cap-drop=ALL",
+            "--security-opt=no-new-privileges", "--user=10001:10001",
+            "--tmpfs=/tmp:rw,exec,nosuid,nodev,size=256m", "--ulimit=nofile=64:64",
+            image]
+    try:
+        proc = subprocess.run(argv, input=payload, text=True, capture_output=True,
+                              timeout=240 if ds else 90, check=False)
+    except subprocess.TimeoutExpired as exc:
+        # Killing the Docker CLI alone may leave a sandbox container running.
+        try:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=6, check=False)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        raise JudgeUnavailable("Coding judge exceeded its total timeout.") from exc
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise JudgeUnavailable("Coding judge could not be launched.") from exc
+    if proc.returncode != 0:
+        raise JudgeUnavailable("Coding judge failed or exhausted resources.")
+    try:
+        if not isinstance(proc.stdout,str) or len(proc.stdout)>8192:raise ValueError("Oversized grade response")
+        report = json.loads(proc.stdout)
+        status = report["status"]
+        passed_weight,total_weight,passed,count=(report[k] for k in ("passed_weight","total_weight","passed","total"))
+        if any(type(v) is not int for v in (passed_weight,total_weight,passed,count)):raise ValueError("Non-integer judge result")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise JudgeUnavailable("Coding judge returned an invalid result.") from exc
+    expected_weight = sum(x["weight"] for x in config["tests"])
+    if (status not in ("graded", "compile_error") or total_weight != expected_weight
+        or not (0 <= passed_weight <= total_weight) or count != len(config["tests"])
+        or not (0 <= passed <= count)
+        or (passed == 0) != (passed_weight == 0)
+        or (passed == count) != (passed_weight == total_weight)
+        or (status == 'compile_error' and (passed != 0 or passed_weight != 0))):
+        raise JudgeUnavailable("Coding judge result failed validation.")
+    awarded = (max_marks * Decimal(passed_weight) / Decimal(total_weight)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if status == "compile_error":
+        return Decimal("0"), False, "Compilation failed. Check the program and try again."
+    return awarded, passed_weight == total_weight, f"Passed {passed}/{count} test cases."
+
+
+def select_scratch_runtime(language, settings, runtime_profile=None):
+    """Resolve only operator-configured images, without running student code.
+
+    None preserves the old quiz/assignment runtime policy. Web Studio passes
+    explicit standard/teaching-libraries/data-science profiles only.
+    """
+    if runtime_profile is not None and (
+        type(runtime_profile) is not str or
+        runtime_profile not in ('standard', 'data-science', 'teaching-libraries')
+    ):
+        raise CodingConfigurationError('Unsupported runtime profile.')
+    if runtime_profile == 'data-science':
+        if language != 'python':
+            raise CodingConfigurationError('Data-science runtime is only available for Python.')
+        if not getattr(settings, 'QUIZ_JUDGE_DATA_SCIENCE_ENABLED', False):
+            raise JudgeUnavailable('Python data-science runtime is disabled by the server administrator.')
+        image, ds = getattr(settings, 'QUIZ_JUDGE_DATA_SCIENCE_IMAGE', ''), True
+    elif runtime_profile == 'teaching-libraries':
+        if not getattr(settings, 'QUIZ_JUDGE_LIBRARIES_ENABLED', False):
+            raise JudgeUnavailable('Teaching-libraries runtime is disabled by the server administrator.')
+        image, ds = getattr(settings, 'QUIZ_JUDGE_LIBRARIES_IMAGE', ''), False
+    elif runtime_profile == 'standard':
+        image, ds = getattr(settings, 'QUIZ_JUDGE_IMAGE', ''), False
+    else:
+        image, ds = _select_judge_image(language, settings)
+    if not isinstance(image, str) or not image or image.startswith("-") or any(c.isspace() for c in image):
+        raise JudgeUnavailable('Invalid trusted Docker judge image configuration.')
+    return image, ds
+
+def run_custom_code(language, code, custom_input, *, debug=False, breakpoints=None, runtime_profile=None):
+    """Compile/run a scratch program; never persists answers or exposes hidden tests."""
+    if language not in LANGUAGES:
+        raise CodingConfigurationError('Unsupported language.')
+    if debug and language=='python':
+        import re
+        if not isinstance(breakpoints,dict) or len(breakpoints)>6:
+            raise CodingConfigurationError('Invalid breakpoint map.')
+        if any(not isinstance(filename,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,38}\.py',filename)
+                or not isinstance(lines,list) or len(lines)>20
+                or any(type(line)!=int or not 1<=line<=5000 for line in lines)
+                for filename,lines in breakpoints.items()):
+            raise CodingConfigurationError('Invalid breakpoint location.')
+    try:
+        unpack(language, code)
+    except ValueError as exc:
+        raise CodingConfigurationError(str(exc)) from exc
+    if not isinstance(custom_input, str) or len(custom_input.encode('utf-8')) > 4096:
+        raise CodingConfigurationError('Custom input must be UTF-8 text up to 4096 bytes.')
+    from django.conf import settings
+    if not getattr(settings, 'QUIZ_JUDGE_ENABLED', False) or not shutil.which('docker'):
+        raise JudgeUnavailable('Coding judge is not available.')
+    image, ds = select_scratch_runtime(language, settings, runtime_profile)
+    name = 'edusphere-try-' + uuid.uuid4().hex
+    argv = ['docker','run','--pull=never','--rm','--init','-i','--name',name,'--network=none','--read-only',
+            '--cpus=1','--memory=2048m' if ds else '--memory=1024m',
+            '--memory-swap=2048m' if ds else '--memory-swap=1024m','--pids-limit=64',
+            '--cap-drop=ALL','--security-opt=no-new-privileges','--user=10001:10001',
+            '--tmpfs=/tmp:rw,exec,nosuid,nodev,size=256m','--ulimit=nofile=64:64',image]
+    payload = json.dumps({'mode':'debug' if debug and language=='python' else 'custom','language':language,
+                          'code':code,'input':custom_input,
+                          'breakpoints':breakpoints or {} if debug else {}})
+    try:
+        completed = subprocess.run(argv,input=payload,text=True,capture_output=True,timeout=120 if ds else 90,check=False)
+    except subprocess.TimeoutExpired as exc:
+        try:
+            subprocess.run(['docker','rm','-f',name],capture_output=True,timeout=6,check=False)
+        except (OSError,subprocess.SubprocessError):
+            pass
+        raise JudgeUnavailable('Code execution timed out.') from exc
+    except (OSError,subprocess.SubprocessError) as exc:
+        raise JudgeUnavailable('Coding judge could not be launched.') from exc
+    if completed.returncode:
+        raise JudgeUnavailable('Coding judge failed.')
+    try:
+        if not isinstance(completed.stdout,str) or len(completed.stdout)>1200000:raise ValueError('Oversized judge response')
+        report=json.loads(completed.stdout)
+        if not isinstance(report,dict):raise ValueError('Unexpected judge response')
+        if report.get('status') not in ('success','compile_error','runtime_error','time_limit','output_limit','execution_error'):
+            raise ValueError('Unexpected execution status')
+        if not isinstance(report.get('stdout'),str) or len(report['stdout'])>32768:
+            raise ValueError('Unexpected output')
+        graph = report.get('plot_png_b64')
+        if graph is not None:
+            import base64
+            if not ds or language != 'python' or not isinstance(graph,str) or len(graph)>700000:
+                raise ValueError('Unexpected graphic response')
+            raw = base64.b64decode(graph, validate=True)
+            if not (len(raw)<=524288 and raw.startswith(b'\x89PNG\r\n\x1a\n')):
+                raise ValueError('Invalid PNG response')
+        diagnostics=report.get('stderr','')
+        if not isinstance(diagnostics,str) or len(diagnostics)>4096:
+            raise ValueError('Unexpected diagnostics')
+        if debug and language!='python' and report.get('trace') not in (None, []):
+            raise ValueError('Unexpected diagnostic trace')
+        if debug and language=='python':
+            if report.get('debug_mode')!='python_trace_replay' or not isinstance(report.get('trace'),list) or len(report['trace'])>120:
+                raise ValueError('Invalid trace response')
+            for event in report['trace']:
+                if (not isinstance(event,dict) or
+                    set(event)!={'file','line','breakpoint','locals'} or
+                    not isinstance(event['file'],str) or len(event['file'])>48 or
+                    not isinstance(event['line'],int) or not 1<=event['line']<=5000 or
+                    type(event['breakpoint'])!=bool or not isinstance(event['locals'],dict)):
+                    raise ValueError('Invalid trace event')
+        return {'status':report['status'],'stdout':report['stdout'],
+                'stderr':diagnostics, 'exit_code':report.get('exit_code'),
+                **({'plot_png_b64':graph} if graph else {}),
+                **({'trace':report['trace'],'trace_truncated':bool(report.get('trace_truncated')),
+                    'debug_mode':'python_trace_replay'} if debug and language=='python' else
+                   {'trace':[],'trace_truncated':False,'debug_mode':'diagnostic_run'} if debug else {})}
+    except (ValueError,TypeError,KeyError) as exc:
+        raise JudgeUnavailable('Invalid judge response.') from exc

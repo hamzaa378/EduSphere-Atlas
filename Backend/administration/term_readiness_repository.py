@@ -1,0 +1,20 @@
+from database.query import fetch_all, fetch_one
+from database.schema import object_name as t
+from core.exceptions import NotFoundError
+from .term_readiness import MAX_OFFERINGS
+
+
+def readiness_rows(semester_id):
+    if not fetch_one(f'SELECT SEMESTER_ID FROM {t("SEMESTER")} WHERE SEMESTER_ID=?', (semester_id,)):
+        raise NotFoundError('Semester not found.')
+    return fetch_all(f'''SELECT co.OFFERING_ID, c.COURSE_CODE, co.SECTION_CODE, co.OFFERING_STATUS,
+      (SELECT COUNT(*) FROM {t('OFFERING_INSTRUCTOR')} oi WHERE oi.OFFERING_ID=co.OFFERING_ID) AS INSTRUCTOR_COUNT,
+      (SELECT COUNT(*) FROM {t('ASSESSMENT_COMPONENT')} ac WHERE ac.SCHEME_ID=gs.SCHEME_ID) AS COMPONENT_COUNT,
+      (SELECT NVL(SUM(ac.WEIGHT_PERCENTAGE),0) FROM {t('ASSESSMENT_COMPONENT')} ac WHERE ac.SCHEME_ID=gs.SCHEME_ID) AS WEIGHT_TOTAL,
+      (SELECT COUNT(*) FROM {t('ASSESSMENT_COMPONENT')} ac WHERE ac.SCHEME_ID=gs.SCHEME_ID AND
+        ((ac.COMPONENT_TYPE='QUIZ' AND NOT EXISTS (SELECT 1 FROM {t('QUIZ')} q WHERE q.COMPONENT_ID=ac.COMPONENT_ID)) OR
+         (ac.COMPONENT_TYPE='ASSIGNMENT' AND NOT EXISTS (SELECT 1 FROM {t('ASSIGNMENT')} a WHERE a.COMPONENT_ID=ac.COMPONENT_ID)))) AS MISSING_ACTIVITY_COUNT
+      FROM {t('COURSE_OFFERING')} co JOIN {t('COURSE')} c ON c.COURSE_ID=co.COURSE_ID
+      LEFT JOIN {t('GRADING_SCHEME')} gs ON gs.OFFERING_ID=co.OFFERING_ID
+      WHERE co.SEMESTER_ID=? AND co.OFFERING_STATUS IN ('PLANNED','OPEN')
+      ORDER BY co.OFFERING_ID FETCH FIRST {MAX_OFFERINGS+1} ROWS ONLY''', (semester_id,))

@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+const src=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+test('governance is mounted in planning and reads authenticated report',()=>{assert.match(src('./src/components/university/AssessmentPlanning.vue'),/<AssessmentGovernance :offering="props.offering"/);assert.match(src('./src/services/university.js'),/assessment-governance\//);assert.match(src('./src/components/university/AssessmentGovernance.vue'),/getAuthEpoch\(\)/)});
+test('late penalty uses selected stored version and remains a preview',()=>{const s=src('./src/components/workspace/LatePenaltyPreview.vue');assert.match(s,/u\.latePenalty\(a,s,/);assert.match(s,/g===generation/);assert.match(s,/Not saved/);assert.match(src('./src/components/workspace/WorkspaceAssignmentsTab.vue'),/<LatePenaltyPreview :rows="reviewRows" :assignment-id="reviewAssignmentId"/)});

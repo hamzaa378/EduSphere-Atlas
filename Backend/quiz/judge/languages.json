@@ -1,0 +1,82 @@
+[
+  {
+    "code": "python",
+    "label": "Python 3",
+    "runtime": "python3",
+    "compiler": null,
+    "source": "main.py",
+    "execution": "interpreted"
+  },
+  {
+    "code": "c",
+    "label": "C (C11)",
+    "runtime": "gcc",
+    "compiler": "gcc",
+    "source": "main.c",
+    "execution": "compiled"
+  },
+  {
+    "code": "cpp",
+    "label": "C++ (C++17)",
+    "runtime": "g++",
+    "compiler": "g++",
+    "source": "main.cpp",
+    "execution": "compiled"
+  },
+  {
+    "code": "javascript",
+    "label": "JavaScript (Node.js)",
+    "runtime": "node",
+    "compiler": null,
+    "source": "main.js",
+    "execution": "interpreted"
+  },
+  {
+    "code": "typescript",
+    "label": "TypeScript (Node.js CLI)",
+    "runtime": "node",
+    "compiler": "tsc",
+    "source": "main.ts",
+    "execution": "compiled JavaScript"
+  },
+  {
+    "code": "java",
+    "label": "Java (JDK 17)",
+    "runtime": "java",
+    "compiler": "javac",
+    "source": "Main.java",
+    "execution": "compiled bytecode"
+  },
+  {
+    "code": "go",
+    "label": "Go 1.x",
+    "runtime": "go",
+    "compiler": "go build",
+    "source": "main.go",
+    "execution": "compiled"
+  },
+  {
+    "code": "ruby",
+    "label": "Ruby 3",
+    "runtime": "ruby",
+    "compiler": null,
+    "source": "main.rb",
+    "execution": "interpreted"
+  },
+  {
+    "code": "php",
+    "label": "PHP 8 CLI",
+    "runtime": "php",
+    "compiler": null,
+    "source": "main.php",
+    "execution": "interpreted"
+  },
+  {
+    "code": "perl",
+    "label": "Perl 5",
+    "runtime": "perl",
+    "compiler": null,
+    "source": "main.pl",
+    "execution": "interpreted"
+  }
+]

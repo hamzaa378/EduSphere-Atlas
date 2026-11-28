@@ -1,0 +1,16 @@
+from django.urls import path
+from . import views
+urlpatterns = [
+    path('offerings/<int:offering_id>/', views.CommunityView.as_view()),
+    path('offerings/<int:offering_id>/posts/', views.PostsView.as_view()),
+    path('posts/<int:post_id>/status/', views.PostStatusView.as_view()),
+    path('offerings/<int:offering_id>/study-items/', views.StudyItemsView.as_view()),
+    path('study-items/<int:item_id>/', views.StudyItemDetailView.as_view()),
+    path('offerings/<int:offering_id>/teams/', views.TeamsView.as_view()),
+    path('teams/<int:team_id>/', views.TeamDetailView.as_view()),
+    path('teams/<int:team_id>/members/', views.TeamMemberView.as_view()),
+    path('teams/<int:team_id>/members/<int:student_id>/', views.TeamMemberView.as_view()),
+    path('teams/<int:team_id>/revisions/', views.TeamRevisionView.as_view()),
+    path('teams/<int:team_id>/revisions/<int:revision_id>/review/', views.TeamReviewView.as_view()),
+    path('teams/<int:team_id>/archive/', views.TeamArchiveView.as_view()),
+]

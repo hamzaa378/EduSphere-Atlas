@@ -1,0 +1,42 @@
+# Retired historical packaging tests
+
+The public edition omits migration runners and historical source contracts. These checks are replaced by the fresh-install contract test. Service tests remain.
+
+- Backend/security_tests/test_phase27_sessions.py::test_new_migration_is_additive_and_not_run_by_windows_gate
+- Backend/assignments/tests/test_studio_atlas_safety.py::test_course_only_assignment_db_constraints
+- Backend/assignments/tests/test_atlas_major_release.py::test_schema_no_new_tables_or_official_grade_update
+- Backend/assignments/tests/test_practice_activity_contract.py::test_37_table_schema_preserved
+- Backend/assignments/tests/test_practice_activity_contract.py::test_oracle_logic_adapts_quiz_and_assignment_attempts
+- Backend/administration/tests/test_phase47_student_services.py::test_one_table
+- Backend/administration/tests/test_phase47_student_services.py::test_guards
+- Backend/administration/tests/test_phase47_student_services.py::test_preflight
+- Backend/administration/tests/test_phase49_sql_wrappers.py (historical tooling suite)
+- Backend/administration/tests/test_phase39_registration.py::test_additive_migration
+- Backend/administration/tests/test_phase39_registration.py::test_guard_transition_and_db_clock
+- Backend/administration/tests/test_phase39_registration.py::test_backup_gate_separate
+- Backend/administration/tests/test_phase39_registration.py::test_migration_verification
+- Backend/administration/tests/test_phase41_combined.py::test_additive_only
+- Backend/administration/tests/test_phase48_consolidation.py::test_default_no_apply
+- Backend/administration/tests/test_phase48_consolidation.py::test_inventory_is_read_only
+- Backend/administration/tests/test_phase48_consolidation.py::test_marker_coverage
+- Backend/administration/tests/test_phase69_migration.py::test_all_wrappers
+- Backend/administration/tests/test_phase69_migration.py::test_ddl_denied
+- Backend/administration/tests/test_phase69_migration.py::test_count_compare
+- Backend/administration/tests/test_phase69_migration.py::test_nonempty
+- Backend/administration/tests/test_phase69_migration.py::test_bad_inventory
+- Backend/administration/tests/test_phase55_migration_authorization.py (historical tooling suite)
+- Backend/administration/tests/test_phase75_schema.py::test_wrappers
+- Backend/administration/tests/test_phase75_schema.py::test_compare
+- Backend/administration/tests/test_phase75_schema.py::test_recompile_before_unmodified_postflight
+- Backend/administration/tests/test_phase75_schema.py::test_source
+- Backend/administration/tests/test_phase45_academic.py::test_schema
+- Backend/administration/tests/test_phase45_academic.py::test_composite_fk
+- Backend/administration/tests/test_phase45_academic.py::test_lifecycle_guards
+- Backend/administration/tests/test_phase46_integrity.py::test_migration_additive
+- Backend/administration/tests/test_phase46_integrity.py::test_old_membership_unchanged
+- Backend/administration/tests/test_phase46_integrity.py::test_migration_chain
+- Backend/administration/tests/test_phase73_schema.py::test_wrappers
+- Backend/administration/tests/test_phase73_schema.py::test_clob_guard_native_recovery
+- Backend/administration/tests/test_phase73_schema.py::test_compare
+- Backend/quiz/tests/test_phase7_variants_and_debug.py::test_schema_and_routes_are_deferred_and_add_no_tables
+- Backend/quiz/tests/test_phase8_mcq_versions.py::test_deferred_migration_preserves_37_tables_and_guards_duplicate_versions
