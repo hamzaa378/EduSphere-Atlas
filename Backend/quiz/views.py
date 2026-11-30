@@ -229,6 +229,15 @@ class QuestionDetailView(NoStoreQuizAPIView):
         )
 
 
+class QuestionRemovalView(NoStoreQuizAPIView):
+    authentication_classes = [LMSJWTAuthentication]
+    permission_classes = [IsInstructor | IsAdmin]
+
+    def post(self,request):
+        from .question_removal import delete_unused_questions
+        return Response({'success':True,'data':delete_unused_questions(request.user,request.data)})
+
+
 class QuestionBulkImportView(NoStoreQuizAPIView):
     """Dry-run and atomic bulk question creation; no student access."""
     authentication_classes = [LMSJWTAuthentication]

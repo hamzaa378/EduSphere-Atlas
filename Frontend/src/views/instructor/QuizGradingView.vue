@@ -66,6 +66,7 @@ function addNoteSuggestion(value){
 }
 
 const hasLongText = computed(() => (detail.value?.question_grades || []).some(q => q.question_type === 'LONG_TEXT'))
+const hasCoding = computed(() => (detail.value?.question_grades||[]).some(q=>q.question_type==='CODING'))
 const isPractice = computed(() => detail.value?.grading?.component_id == null)
 const proposedScore = computed(()=>isPractice.value?Number(form.final_marks||0):computedMarks.value)
 const maxPoints = computed(()=>Number(detail.value?.grading?.max_marks||0))
@@ -74,7 +75,7 @@ const releaseMessage = computed(()=>gradeReleasePrompt(detail.value?.grading))
 const adjustedScore = computed(()=>isPractice.value && Math.abs(proposedScore.value-Number(detail.value?.grading?.auto_marks||0))>0.009)
 const manualAnswers = reactive({})
 const computedMarks = computed(() => (detail.value?.question_grades || []).reduce((total, q) => total + (
-  q.question_type === 'LONG_TEXT'
+  (q.question_type === 'LONG_TEXT' || (q.question_type === 'CODING' && manualAnswers[q.question_id]?.override))
     ? Number(manualAnswers[q.question_id]?.marks_awarded || 0)
     : Number(q.marks_awarded || 0)
 ), 0))
@@ -85,26 +86,28 @@ async function load(){
 }
 async function open(row){
   try {
-    detail.value=await api.quizzes.gradingDetail(row.attempt_id)
+    const selected=await api.quizzes.gradingDetail(row.attempt_id)
+    for(const key of Object.keys(manualAnswers))delete manualAnswers[key]
+    for (const q of selected.question_grades || []) {
+      if (['LONG_TEXT','CODING'].includes(q.question_type)) manualAnswers[q.question_id] = {
+        marks_awarded: Number(q.marks_awarded || 0),
+        feedback: q.grading_note?.startsWith('Manual') ? q.grading_note : '', override:false,
+      }
+    }
+    form.final_marks=selected.grading.final_marks
+    form.notes=selected.grading.instructor_notes||''
+    detail.value=selected
     integrity.value=null
     integrityError.value=''
     try { integrity.value=await api.quizzes.integritySummary(row.attempt_id) }
     catch { integrityError.value='Quiz activity reporting is unavailable; grading is unaffected.' }
-    form.final_marks=detail.value.grading.final_marks
-    form.notes=detail.value.grading.instructor_notes||''
-    for (const q of detail.value.question_grades || []) {
-      if (q.question_type === 'LONG_TEXT') manualAnswers[q.question_id] = {
-        marks_awarded: Number(q.marks_awarded || 0),
-        feedback: q.grading_note?.startsWith('Manual') ? q.grading_note : '',
-      }
-    }
   } catch(e){toast.error(e.message)}
 }
 async function retry(row){
   retryBusy.value=true
   try{
     const result=await api.quizzes.retryAutoGrading(Number(row.attempt_id))
-    toast.success(`Auto-grading completed: ${result.auto_marks} / ${result.max_marks}.` )
+    toast.success(`Suggested grading completed: ${result.auto_marks} / ${result.max_marks}.` )
     await load()
     const updated=rows.value.find(x=>Number(x.attempt_id)===Number(row.attempt_id))
     if(updated) await open(updated)
@@ -115,8 +118,8 @@ async function review(){
   busy.value=true
   try{
     const question_reviews=(detail.value.question_grades||[])
-      .filter(q=>q.question_type==='LONG_TEXT')
-      .map(q=>({question_id:q.question_id,marks_awarded:Number(manualAnswers[q.question_id]?.marks_awarded),feedback:manualAnswers[q.question_id]?.feedback}))
+      .filter(q=>q.question_type==='LONG_TEXT'||(q.question_type==='CODING'&&manualAnswers[q.question_id]?.override))
+      .map(q=>({question_id:Number(q.question_id),marks_awarded:Number(manualAnswers[q.question_id]?.marks_awarded),feedback:manualAnswers[q.question_id]?.feedback}))
     await api.quizzes.reviewGrading(detail.value.grading.attempt_id,{final_marks:isPractice.value?Number(form.final_marks):computedMarks.value,notes:form.notes,question_reviews})
     toast.success(isPractice.value?'Practice result saved in this course only.':'Graded quiz result saved.')
     await load(); await open(rows.value.find(x=>Number(x.attempt_id)===Number(detail.value.grading.attempt_id)))
@@ -182,17 +185,19 @@ onMounted(async()=>{await load();await loadAppeals()})
         <div><span>Proposed final</span><strong>{{proposedScore.toFixed(2)}}</strong><small>{{maxPoints?Math.round(proposedScore/maxPoints*100):0}}% of quiz maximum</small></div>
         <div><span>Review status</span><strong class="atlas-grade-status">{{detail.grading.grading_status.replaceAll('_',' ')}}</strong><small>{{isPractice?'Course-only result':'Official assessment'}}</small></div>
       </div>
+      <div v-if="hasCoding" class="notice notice-info">Coding marks are suggestions from weighted behavioral tests, not proof of correctness. Inspect the submitted code and accept or adjust the marks before review.</div>
       <div v-if="hasLongText" class="notice notice-warning" style="margin-bottom:14px"><strong>Manual review needed:</strong> this attempt contains a long-text response. Review the written response and set the final mark before releasing results.</div>
       <div class="grid grid-2">
         <div class="notice notice-info">Auto: <strong>{{detail.grading.auto_marks}}</strong> / {{detail.grading.max_marks}}</div>
         <div class="notice notice-info">Status: <strong>{{detail.grading.grading_status}}</strong></div>
       </div>
       <DataTable :rows="detail.question_grades" :columns="[{key:'question_order',label:'#'},{key:'question_type',label:'Type'},{key:'marks_awarded',label:'Auto marks'},{key:'max_marks',label:'Maximum'},{key:'grading_note',label:'Feedback'}]" />
-      <div v-for="q in detail.question_grades.filter(q=>q.question_type==='LONG_TEXT')" :key="q.question_id" class="card" style="margin-top:14px;padding:16px">
+      <div v-for="q in detail.question_grades.filter(q=>['LONG_TEXT','CODING'].includes(q.question_type))" :key="q.question_id" class="card" style="margin-top:14px;padding:16px">
         <strong>Question {{q.question_order}}: {{q.question_text}}</strong>
         <div class="field" style="margin-top:10px"><label>Student's submitted answer</label><p class="notice notice-info" style="white-space:pre-wrap">{{q.response_text || '(No answer submitted)'}}</p></div>
-        <div class="field"><label>Manual marks (max {{q.max_marks}})</label><input v-model.number="manualAnswers[q.question_id].marks_awarded" type="number" min="0" :max="q.max_marks" step="0.01" class="input" required /></div>
-        <div class="field"><label>Rubric criteria / inline feedback</label><textarea v-model="manualAnswers[q.question_id].feedback" class="textarea" maxlength="1000" placeholder="State the criteria met, missing points and feedback" required /></div>
+        <p v-if="q.question_type==='CODING'" class="help">Test-based suggested marks: {{q.marks_awarded}} / {{q.max_marks}} · {{q.grading_note}}. Review the algorithm, edge cases and legitimate alternative approaches.</p><label v-if="q.question_type==='CODING'"><input type="checkbox" v-model="manualAnswers[q.question_id].override"/> Adjust suggested marks</label>
+        <div v-if="q.question_type==='LONG_TEXT'||manualAnswers[q.question_id].override" class="field"><label>Manual marks (max {{q.max_marks}})</label><input v-model.number="manualAnswers[q.question_id].marks_awarded" type="number" min="0" :max="q.max_marks" step="0.01" class="input" required /></div>
+        <div v-if="q.question_type==='LONG_TEXT'||manualAnswers[q.question_id].override" class="field"><label>Rubric criteria / inline feedback</label><textarea v-model="manualAnswers[q.question_id].feedback" class="textarea" maxlength="1000" placeholder="State the criteria met, missing points and feedback" required /></div>
       </div>
       <form class="form-grid" style="margin-top:18px" @submit.prevent="review">
         <div class="field"><label>Final marks {{ isPractice ? '(editable practice points)' : '(question total)' }}</label><input v-if="isPractice" v-model.number="form.final_marks" type="number" min="0" :max="detail.grading.max_marks" step="0.01" class="input" required/><input v-else :value="computedMarks.toFixed(2)" type="number" min="0" :max="detail.grading.max_marks" step="0.01" class="input" readonly/></div>

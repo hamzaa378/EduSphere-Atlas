@@ -5,6 +5,7 @@ import { auth } from '../stores/auth.js'
 import StudioCommandPalette from './StudioCommandPalette.vue'
 import { loadWorkspace } from '../utils/learningWorkspace.js'
 import {loadPreferences,savePreferences,applyPreferences} from '../utils/phase24Preferences.js'
+import {loadNavigationProfile,saveNavigationProfile,visibleNavigation} from '../utils/navigationProfile.js'
 
 const route = useRoute()
 const mobileOpen = ref(false)
@@ -54,7 +55,9 @@ const links = computed(() => {
   ]
 })
 const navFilter=ref('')
-const filteredLinks=computed(()=>links.value.filter(x=>`${x.label} ${x.group}`.toLowerCase().includes(navFilter.value.trim().toLowerCase())))
+const navigationProfile=ref(loadNavigationProfile(username.value,role.value))
+const filteredLinks=computed(()=>visibleNavigation(links.value,{profile:navigationProfile.value,query:navFilter.value,path:route.path}))
+function changeNavigation(){navigationProfile.value=saveNavigationProfile(username.value,role.value,navigationProfile.value==='all'?'core':'all')}
 const sections = computed(() => [...new Set(filteredLinks.value.map(x=>x.group))].map(group => ({name:group,items:filteredLinks.value.filter(x=>x.group===group)})))
 const activeTitle = computed(() => links.value.find(x => x.to === route.path)?.label || (route.path.startsWith('/offerings/') ? 'Class workspace' : route.path.startsWith('/student/quizzes/') ? 'Quiz attempt' : 'EduSphere'))
 const guideOpen = ref(false)
@@ -75,7 +78,7 @@ function shortcut(event) {
 }
 function updateConnectivity() { online.value = navigator.onLine }
 watch(() => route.fullPath, () => {mobileOpen.value = false;commandOpen.value=false;navFilter.value='';refresh()})
-watch(username, () => {navFilter.value='';refresh();syncPreferences()})
+watch([username,role], () => {navFilter.value='';navigationProfile.value=loadNavigationProfile(username.value,role.value);refresh();syncPreferences()})
 onMounted(() => {
   syncPreferences()
   updateConnectivity()
@@ -100,7 +103,7 @@ onUnmounted(() => {
     <aside class="sidebar studio-sidebar" :class="{'sidebar-open':mobileOpen}">
       <RouterLink class="brand studio-brand" :to="home" @click="mobileOpen=false"><span class="brand-mark">e<span class="studio-mark-dot">.</span></span><span><strong>edusphere</strong><small>YOUR LEARNING OS</small></span></RouterLink>
       <div class="role-chip"><span class="studio-live-dot"></span>{{roleLabel}} workspace</div>
-      <div class="studio-navigation"><label class="phase49-nav-search"><span>Find a page</span><input v-model="navFilter" type="search" placeholder="Filter navigation…" aria-label="Filter navigation pages"></label><p v-if="!sections.length" class="phase49-nav-search">No matching pages.</p>
+      <div class="studio-navigation"><div class="phase49-nav-search"><button type="button" class="atlas-nav-mode" :aria-pressed="navigationProfile==='all'" @click="changeNavigation">{{navigationProfile==='all'?'All tools shown':'Core navigation'}} · {{navigationProfile==='all'?'Show fewer':'Show all'}}</button><small>Search and Ctrl+K always include all authorized pages.</small></div><label class="phase49-nav-search"><span>Find a page</span><input v-model="navFilter" type="search" placeholder="Filter navigation…" aria-label="Filter navigation pages"></label><p v-if="!sections.length" class="phase49-nav-search">No matching pages.</p>
         <div v-for="group in sections" :key="group.name" class="studio-nav-group">
           <div class="studio-nav-label">{{group.name}}</div>
           <nav class="side-nav" :aria-label="group.name"><RouterLink v-for="link in group.items" :key="link.to" :to="link.to" :class="{active:isActive(link.to)}" @click="mobileOpen=false"><span class="nav-icon" aria-hidden="true">{{link.icon}}</span><span>{{link.label}}</span><span v-if="isActive(link.to)" class="studio-nav-current" aria-hidden="true">•</span></RouterLink></nav>
@@ -125,4 +128,5 @@ onUnmounted(() => {
 
 <style scoped>
 .phase49-nav-search{display:grid;gap:.35rem;padding:.5rem .75rem;font-size:.8rem;color:inherit}.phase49-nav-search input{width:100%;min-width:0;box-sizing:border-box;border:1px solid #94a3b8;border-radius:7px;padding:.55rem;background:transparent;color:inherit}.phase49-nav-search input::placeholder{color:inherit;opacity:.7}.phase49-nav-search input:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
+.atlas-nav-mode{background:transparent;color:inherit;border:1px solid #94a3b8;border-radius:7px;padding:.55rem;text-align:left;cursor:pointer}.atlas-nav-mode:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
 </style>

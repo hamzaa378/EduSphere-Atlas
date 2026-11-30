@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import uuid
 from quiz.project_bundle import unpack
+from quiz.judge.comparison import validate_comparison
 from decimal import Decimal, ROUND_HALF_UP
 
 # Central trusted language catalog. Student payloads never supply commands or packages.
@@ -65,8 +66,18 @@ def validate_config(value):
             raise CodingConfigurationError(f"Test {index}: weight must be 1–100.")
         if type(case.get("hidden", True)) is not bool:
             raise CodingConfigurationError(f"Test {index}: hidden must be boolean.")
-        cleaned.append({"input": inp, "expected_output": expected,
-                        "weight": weight, "hidden": case.get("hidden", True)})
+        alternatives = case.get('accepted_outputs', [])
+        if (not isinstance(alternatives,list) or len(alternatives)>8 or
+                any(not isinstance(x,str) or len(x)>MAX_OUTPUT_CHARS for x in alternatives)):
+            raise CodingConfigurationError(f'Test {index}: provide at most eight alternative outputs.')
+        try:
+            comparison = validate_comparison(case)
+        except ValueError as exc:
+            raise CodingConfigurationError(f'Test {index}: {exc}') from exc
+        row = {"input": inp, "expected_output": expected, "weight": weight, "hidden": case.get("hidden", True)}
+        if alternatives: row['accepted_outputs'] = alternatives
+        row.update(comparison)
+        cleaned.append(row)
     normalized = {"languages": [x for x in LANGUAGES if x in allowed], "tests": cleaned}
     encoded = json.dumps(normalized, ensure_ascii=False, separators=(",", ":"))
     if len(encoded.encode("utf-8")) > MAX_CONFIG_BYTES:
@@ -162,6 +173,13 @@ def evaluate_code(raw_config, raw_answer, max_marks):
         if any(type(v) is not int for v in (passed_weight,total_weight,passed,count)):raise ValueError("Non-integer judge result")
     except (KeyError, TypeError, ValueError) as exc:
         raise JudgeUnavailable("Coding judge returned an invalid result.") from exc
+    protocol = report.get('comparison_protocol')
+    if protocol is not None and (type(protocol) is not int or protocol not in (2,3)):
+        raise JudgeUnavailable('Unsupported coding judge comparison protocol.')
+    advanced = any(t.get('comparison') in ('numeric','unordered_tokens') for t in config['tests'])
+    alternative = any(t.get('accepted_outputs') or t.get('comparison') == 'tokens' for t in config['tests'])
+    if (advanced and protocol != 3) or (alternative and protocol not in (2,3)):
+        raise JudgeUnavailable('Rebuild the selected Atlas judge image to support the configured output comparison.')
     expected_weight = sum(x["weight"] for x in config["tests"])
     if (status not in ("graded", "compile_error") or total_weight != expected_weight
         or not (0 <= passed_weight <= total_weight) or count != len(config["tests"])
@@ -170,11 +188,26 @@ def evaluate_code(raw_config, raw_answer, max_marks):
         or (passed == count) != (passed_weight == total_weight)
         or (status == 'compile_error' and (passed != 0 or passed_weight != 0))):
         raise JudgeUnavailable("Coding judge result failed validation.")
+    if protocol == 3:
+        outcomes = report.get('outcomes')
+        allowed = ('pass','wrong_output','runtime_error','time_limit','output_limit','compile_error')
+        if (not isinstance(outcomes,list) or len(outcomes)!=count or any(x not in allowed for x in outcomes)
+            or sum(x=='pass' for x in outcomes)!=passed
+            or sum(t['weight'] for t,x in zip(config['tests'],outcomes) if x=='pass')!=passed_weight
+            or (status=='compile_error') != all(x=='compile_error' for x in outcomes)
+            or (status=='graded' and 'compile_error' in outcomes)):
+            raise JudgeUnavailable('Coding judge diagnostic report failed validation.')
     awarded = (max_marks * Decimal(passed_weight) / Decimal(total_weight)).quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP)
     if status == "compile_error":
         return Decimal("0"), False, "Compilation failed. Check the program and try again."
-    return awarded, passed_weight == total_weight, f"Passed {passed}/{count} test cases."
+    note = f"Passed {passed}/{count} test cases."
+    if protocol == 3:
+        note += f" Weight {passed_weight}/{total_weight}."
+        labels = [('wrong_output','output mismatch'),('runtime_error','runtime error'),('time_limit','timeout'),('output_limit','output limit')]
+        failures = [f'{outcomes.count(key)} {label}' for key,label in labels if key in outcomes]
+        if failures: note += ' ' + ', '.join(failures) + '.'
+    return awarded, passed_weight == total_weight, note
 
 
 def select_scratch_runtime(language, settings, runtime_profile=None):

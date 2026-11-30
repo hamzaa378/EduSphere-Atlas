@@ -195,6 +195,7 @@ export const api = {
     question: (id) => request(`/quizzes/questions/${id}/`).then(unwrap),
     questionReadiness: (id) => request(`/quizzes/questions/${encodeURIComponent(id)}/readiness/`).then(unwrap),
     createQuestion: (payload) => request('/quizzes/questions/create/', { method: 'POST', body: j(payload) }).then(unwrap),
+    removeQuestions: (ids) => request('/quizzes/questions/remove/', {method:'POST',body:j({question_ids:ids,confirm:true})}).then(unwrap),
     importQuestions: (payload) => request('/quizzes/questions/import/', { method: 'POST', body: j(payload), timeoutMs: 120000 }).then(unwrap),
     cloneCodingQuestion: (id) => request(`/quizzes/questions/${encodeURIComponent(id)}/clone/`, {method:'POST'}).then(unwrap),
     newCodingVersion: (id) => request(`/quizzes/questions/${encodeURIComponent(id)}/new-version/`, {method:'POST'}).then(unwrap),

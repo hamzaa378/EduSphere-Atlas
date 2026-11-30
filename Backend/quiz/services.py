@@ -36,7 +36,7 @@ from .variants import (validate_variant_config, build_variant, parse_snapshot, r
                        validate_choice_variant_config, build_choice_variant)
 from .auto_grader import auto_grade_attempt, synchronize_quiz_component_mark, load_responses
 from .question_pool import validate_draw_count, select_question_ids, read_selected_question_ids
-from .official_forms import official_pool_report
+from .official_forms import official_pool_report, select_official_question_ids
 from .coding_judge import (
     validate_config, parse_config, validate_submission, CodingConfigurationError,
     evaluate_code, JudgeUnavailable,
@@ -188,7 +188,9 @@ def _initialize_variants_for_new_attempt(quiz_id, attempt_id):
             report=official_pool_report(linked,int(draw_count),component['max_marks'])
             if not report['eligible']:
                 raise BusinessRuleError('Official question pool configuration is no longer valid.')
-        picked=select_question_ids(linked,int(draw_count))
+            picked=select_official_question_ids(linked,int(draw_count),component['max_marks'])
+        else:
+            picked=select_question_ids(linked,int(draw_count))
     questions={}
     for item in source:
         if picked is not None and int(item['question_id']) not in picked:
@@ -968,6 +970,8 @@ class QuizService:
         if question_marks <= 0:
             raise ValidationError("question_marks must be positive.")
 
+        if not lock_quiz_for_authoring(int(quiz_id)):
+            raise NotFoundError("Quiz not found.")
         quiz = get_quiz_context(int(quiz_id))
         if not quiz:
             raise NotFoundError("Quiz not found.")
@@ -975,7 +979,8 @@ class QuizService:
         if not question:
             raise NotFoundError("Question not found.")
         if quiz.get('question_draw_count') is not None:
-            lock_quiz_for_authoring(int(quiz_id))
+            if quiz.get('component_id') is not None:
+                raise BusinessRuleError('Disable the official subset before changing pool membership, then review and reactivate it.')
             if len(list_quiz_pool_items(int(quiz_id))) >= 500:
                 raise ValidationError('A question pool may contain at most 500 questions.')
             if question['question_type'] != 'MCQ_SINGLE':
@@ -1808,10 +1813,17 @@ class QuizService:
         ):
             raise PermissionDeniedError("Instructor is not assigned to this quiz offering.")
 
-        if grading.get("grading_status") not in ("AUTO_GRADED", "REVIEWED"):
+        enrollment = get_enrollment_context_for_quiz_attempt(int(attempt_id))
+        if not enrollment:
+            raise BusinessRuleError("Quiz enrollment not found.")
+        from .auto_grader import lock_quiz_enrollment
+        lock_quiz_enrollment(int(enrollment["enrollment_id"]))
+        grading = get_grading_for_attempt(int(attempt_id))
+        if not grading or grading.get("grading_status") not in ("AUTO_GRADED", "REVIEWED"):
             raise BusinessRuleError("This grading record is not open for review.")
         grades = get_question_grades(int(grading["grading_id"]))
         long_text = {int(g["question_id"]): g for g in grades if g["question_type"] == "LONG_TEXT"}
+        reviewable = {int(g["question_id"]): g for g in grades if g["question_type"] in ("LONG_TEXT", "CODING")}
         if question_reviews is None:
             question_reviews = []
         if not isinstance(question_reviews, list):
@@ -1822,20 +1834,21 @@ class QuizService:
             if not isinstance(item, dict):
                 raise ValidationError("Each question review must be an object.")
             try:
-                qid = int(item["question_id"])
+                qid = item["question_id"]
+                if type(qid) is not int or qid <= 0: raise ValueError("Invalid question ID")
                 marks = Decimal(str(item["marks_awarded"]))
             except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
                 raise ValidationError("Invalid question review marks or question ID.") from exc
-            if qid not in long_text or qid in updated:
-                raise ValidationError("Each long-text question may be reviewed once.")
-            if not marks.is_finite() or marks < 0 or marks > Decimal(str(long_text[qid]["max_marks"])):
-                raise ValidationError("Long-text marks must be within the question maximum.")
-            feedback = str(item.get("feedback") or "").strip()
-            if not feedback or len(feedback) > 1000:
-                raise ValidationError("Provide up to 1000 characters of rubric feedback per long-text answer.")
+            if qid not in reviewable or qid in updated:
+                raise ValidationError("Each coding or long-text question may be reviewed once.")
+            if not marks.is_finite() or marks < 0 or marks > Decimal(str(reviewable[qid]["max_marks"])) or marks.as_tuple().exponent < -2:
+                raise ValidationError("Reviewed marks must be within the question maximum.")
+            feedback = item.get("feedback")
+            if not isinstance(feedback,str) or not feedback.strip() or len(feedback.strip().encode("utf-8")) > 1000:
+                raise ValidationError("Provide up to 1000 characters of rubric feedback per reviewed answer.")
             updated.add(qid)
             new_scores[qid] = marks
-        if long_text and set(long_text) != updated:
+        if not set(long_text) <= updated:
             raise ValidationError("Every long-text question needs marks and rubric feedback before review.")
         computed_total = sum(new_scores.values(), Decimal("0"))
         if not computed_total.is_finite() or computed_total > Decimal(str(grading["max_marks"])):
@@ -1864,22 +1877,18 @@ class QuizService:
                     raise ValidationError("Final marks must equal the sum of question-level marks.")
             final_marks = float(computed_total)
 
-        enrollment = get_enrollment_context_for_quiz_attempt(int(attempt_id))
-        if not enrollment:
-            raise BusinessRuleError("Quiz enrollment not found.")
-        from .auto_grader import lock_quiz_enrollment
-        lock_quiz_enrollment(int(enrollment["enrollment_id"]))
-
         for item in question_reviews:
             qid = int(item["question_id"])
             mark = new_scores[qid]
             changed_row = set_question_grade(
                 int(grading["grading_id"]), qid, mark,
-                "Y" if mark == Decimal(str(long_text[qid]["max_marks"])) else "N",
+                "Y" if mark == Decimal(str(reviewable[qid]["max_marks"])) else "N",
                 str(item["feedback"]).strip(),
             )
             if changed_row != 1:
                 raise BusinessRuleError("Unable to update the question's grading record.")
+            if reviewable[qid]['question_type']=='CODING':
+                log_activity(user_id,'CODING_MARK_REVIEWED',f'attempt={int(attempt_id)}; question={qid}; previous={reviewable[qid]["marks_awarded"]}; reviewed={mark}')
 
         changed = update_grading_review(
             int(grading["grading_id"]),

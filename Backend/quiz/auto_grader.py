@@ -506,7 +506,7 @@ def synchronize_quiz_component_mark(component_id, enrollment_id, quiz_id, studen
           AND (qg.GRADING_STATUS <> 'AUTO_GRADED' OR NOT EXISTS (
               SELECT 1 FROM {object_name('QUIZ_QUESTION_GRADE')} qqg
               JOIN {object_name('QUESTION')} qn ON qn.QUESTION_ID=qqg.QUESTION_ID
-              WHERE qqg.GRADING_ID=qg.GRADING_ID AND qn.QUESTION_TYPE='LONG_TEXT'
+              WHERE qqg.GRADING_ID=qg.GRADING_ID AND qn.QUESTION_TYPE IN ('LONG_TEXT','CODING')
           ))
         ORDER BY qg.FINAL_MARKS DESC, qa.ATTEMPT_NO DESC, qa.ATTEMPT_ID DESC
         FETCH FIRST 1 ROW ONLY

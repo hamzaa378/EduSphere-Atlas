@@ -63,6 +63,7 @@ class DraftReuseTests(unittest.TestCase):
     'valid':lambda fn,*a:fn(*a),'policy':policy,'t':lambda s:s,
     'BusinessRuleError':BusinessRuleError,'ValidationError':ValidationError,
     'PermissionDeniedError':PermissionDeniedError}
+  load_function('_lock_draft_questions',env)
   fn=load_function('course_reuse',env)
   user=SimpleNamespace(role='INSTRUCTOR',user_id=7)
   preview=fn(user,1,2,True,False,True)
@@ -70,6 +71,7 @@ class DraftReuseTests(unittest.TestCase):
   self.assertEqual(calls,[])
   result=fn(user,1,2,False,False,True)
   self.assertEqual(result['created_assessment_drafts'],1)
+  self.assertEqual([c.args[1] for c in env['fetch_one'].call_args_list if 'SELECT QUESTION_ID FROM QUESTION' in c.args[0]],[(31,),(32,)])
   self.assertEqual(len([q for q,_ in calls if 'INSERT INTO EDU31_ASSESSMENT_DRAFT' in q]),1)
   serialized=[params[-2] for q,params in calls if 'INSERT INTO EDU31_ASSESSMENT_DRAFT' in q][0]
   self.assertNotIn('private_field',serialized)

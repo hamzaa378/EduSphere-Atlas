@@ -1,4 +1,5 @@
 <script setup>
+import {comparisonLabels} from '../../utils/outputComparison.js'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppShell from '../../components/AppShell.vue'
@@ -426,6 +427,7 @@ Input:
 {{example.input||'(empty)'}}
 Expected output:
 {{example.expected_output||'(empty)'}}
+                    <details v-if="example.accepted_outputs?.length"><summary>Other accepted outputs</summary><pre v-for="(output,i) in example.accepted_outputs" :key="i">{{output||'(empty)'}}</pre></details><small v-if="example.comparison">{{comparisonLabels[example.comparison]}}<template v-if="example.comparison==='numeric'"> · absolute {{example.absolute_tolerance??0.000001}}, relative {{example.relative_tolerance??0.000001}}</template></small>
                   </div>
                 </div>
                 <div class="field"><label>Programming language</label>

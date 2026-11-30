@@ -33,3 +33,13 @@ test('downloadable CSV template round-trips through import parser',()=>{
   assert.equal(batch.questions[0].options[1].correct,true)
   assert.equal(batch.questions[1].options[2].correct,true)
 })
+
+test('flexible headers and two-option / multiple-answer / true-false rows',()=>{
+ const {questions}=parseQuestionImport('mixed.csv','correct_option,option_c,question_text,option_a,option_b\nA;C,Three,Pick two,One,Two\nA,,Two choices,One,Two\nFALSE,,Sun rises in west,,')
+ assert.equal(questions[0].question_type,'MCQ_MULTI');assert.deepEqual(questions[0].options.map(x=>x.correct),[true,false,true])
+ assert.equal(questions[1].options.length,2);assert.equal(questions[2].question_type,'TRUE_FALSE');assert.equal(questions[2].true_false_correct,'NO')
+})
+test('interactive import preserves valid rows around invalid rows',()=>{
+ const {questions}=parseQuestionImport('mixed.csv','question_text,option_a,option_b,correct_option\nValid,one,two,A\nWrong,one,two,Z\nAnother,one,two,B',{allowInvalidRows:true})
+ assert.equal(questions.length,3);assert.ok(questions[1].import_row_error);assert.equal(questions[2].options[1].correct,true)
+})

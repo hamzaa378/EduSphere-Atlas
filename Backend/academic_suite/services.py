@@ -47,6 +47,14 @@ def _question_access(user, draft):
             raise PermissionDeniedError('The draft references an unavailable question.')
 
 
+def _lock_draft_questions(drafts):
+    # Shared lock with bank removal; revalidate after entering the transaction.
+    ids=sorted({qid for draft in drafts for section in draft['sections'] for qid in section['question_ids']})
+    for qid in ids:
+        if not fetch_one(f'SELECT QUESTION_ID FROM {t("QUESTION")} WHERE QUESTION_ID=? FOR UPDATE',(qid,)):
+            raise BusinessRuleError('A question was removed before the draft could be saved.')
+
+
 def _draft_for_user(user, draft_id, lock=False):
     did = valid(policy.identifier,draft_id,'draft_id')
     row=fetch_one(f'''SELECT DRAFT_ID,OFFERING_ID,AUTHOR_USER_ID,TITLE,CONFIG_JSON,
@@ -75,6 +83,7 @@ def save_draft(user,offering_id,payload):
     _question_access(user,draft)
     with oracle_transaction():
         fetch_one(f'SELECT OFFERING_ID FROM {t("COURSE_OFFERING")} WHERE OFFERING_ID=? FOR UPDATE',(oid,))
+        _lock_draft_questions([draft])
         execute(f'''INSERT INTO {t('EDU31_ASSESSMENT_DRAFT')}
           (OFFERING_ID,AUTHOR_USER_ID,TITLE,CONFIG_JSON) VALUES (?,?,?,?)''',
           (oid,int(user.user_id),draft['title'],policy.canonical_draft(draft)))
@@ -102,6 +111,7 @@ def update_draft(user,draft_id,payload):
         row=_draft_for_user(user,draft_id,lock=True)
         if row['status']!='DRAFT' or int(row['row_version'])!=version:
             raise BusinessRuleError('Draft changed since it was loaded. Reload before saving.')
+        _lock_draft_questions([draft])
         changed=execute(f'''UPDATE {t('EDU31_ASSESSMENT_DRAFT')}
             SET TITLE=?,CONFIG_JSON=?,ROW_VERSION=ROW_VERSION+1,UPDATED_AT=SYSTIMESTAMP
             WHERE DRAFT_ID=? AND ROW_VERSION=? AND STATUS='DRAFT' ''',
@@ -424,6 +434,7 @@ def course_reuse(user,source_id,target_id,dry_run=True,include_learning=False,in
             fetch_one(f'''SELECT OFFERING_ID FROM {t('COURSE_OFFERING')} WHERE OFFERING_ID=? FOR UPDATE''',(oid,))
         sch,cs=inspect()
         cloned=_reusable_private_drafts(user,source,target) if include_assessment_drafts else []
+        _lock_draft_questions(cloned)
         execute(f'''INSERT INTO {t('GRADING_SCHEME')}(OFFERING_ID,SCHEME_NAME) VALUES (?,?)''',
                 (target,sch['scheme_name']))
         dst=fetch_one(f'''SELECT SCHEME_ID FROM {t('GRADING_SCHEME')} WHERE OFFERING_ID=?''',(target,))

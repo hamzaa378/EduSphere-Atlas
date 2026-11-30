@@ -9,6 +9,7 @@ import sys
 import tempfile
 sys.path.insert(0, str(Path(__file__).parent))
 from project_bundle import unpack
+from comparison import validate_comparison
 
 MAX_IO_BYTES = 32768
 DATA_SCIENCE = os.environ.get("EDUSPHERE_DS_IMAGE") == "1"
@@ -120,6 +121,16 @@ def _normalize(text):
     return text.replace("\r\n", "\n").rstrip("\n")
 
 
+def output_matches(actual, case):
+    candidates = [case['expected_output'], *case.get('accepted_outputs', [])]
+    if case.get('comparison', 'exact') == 'tokens':
+        return any(actual.split() == expected.split() for expected in candidates)
+    if case.get('comparison') in ('numeric','unordered_tokens'):
+        from comparison import advanced_matches
+        return any(advanced_matches(actual, expected, case) for expected in candidates)
+    return any(_normalize(actual) == _normalize(expected) for expected in candidates)
+
+
 def run_custom(payload):
     lang, code, inp = payload.get('language'), payload.get('code'), payload.get('input')
     if lang not in SUPPORTED_LANGUAGES or not isinstance(code, str) or not isinstance(inp, str):
@@ -208,9 +219,13 @@ def grade(payload):
            not isinstance(t.get('expected_output'), str) or
            len(t['input'].encode('utf-8')) > 4096 or
            len(t['expected_output'].encode('utf-8')) > 32768 or
+           not isinstance(t.get('accepted_outputs',[]),list) or len(t.get('accepted_outputs',[]))>8 or
+           any(not isinstance(x,str) or len(x.encode('utf-8'))>32768 for x in t.get('accepted_outputs',[])) or
            type(t.get('weight')) is not int or not 1 <= t['weight'] <= 100
            for t in tests):
         raise ValueError('Invalid test cases')
+    for case in tests:
+        validate_comparison(case)
 
     project = unpack(lang, code)
     with tempfile.TemporaryDirectory(dir='/tmp') as wd:
@@ -225,11 +240,12 @@ def grade(payload):
             # A syntax error is gradable; an infrastructure failure is retryable.
             rc, _stderr = _compile(compile_cmd, wd, environment, timeout)
             if rc != 0:
-                return {'status': 'compile_error', 'passed_weight': 0,
+                return {'status': 'compile_error', 'comparison_protocol':3, 'outcomes':['compile_error']*len(tests), 'passed_weight': 0,
                         'total_weight': sum(t['weight'] for t in tests),
                         'passed': 0, 'total': len(tests)}
 
         passed_weight = passed = 0
+        outcomes = []
         for case in tests:
             rc, stdout, reason = _exec(command, wd, inp=case['input'].encode('utf-8'),
                                        timeout=14 if DATA_SCIENCE and lang=='python' else 3,
@@ -237,12 +253,12 @@ def grade(payload):
             if reason == 'execution_error':
                 raise RuntimeError('Judge runtime could not start.')
             match = (rc == 0 and not reason and
-                     _normalize(stdout.decode('utf-8', 'replace')) ==
-                     _normalize(case['expected_output']))
+                     output_matches(stdout.decode('utf-8', 'replace'), case))
+            outcomes.append('pass' if match else reason or ('runtime_error' if rc != 0 else 'wrong_output'))
             if match:
                 passed += 1
                 passed_weight += case['weight']
-        return {'status': 'graded', 'passed_weight': passed_weight,
+        return {'status': 'graded', 'comparison_protocol':3, 'outcomes':outcomes, 'passed_weight': passed_weight,
                 'total_weight': sum(t['weight'] for t in tests),
                 'passed': passed, 'total': len(tests)}
 

@@ -32,7 +32,7 @@ test('email notifications require explicit student opt-in',()=>{
 test('Phase 10 keeps production secrets out of source',()=>{
  const sample=source('../Backend/.env.example')
  assert.match(sample,/EMAIL_BACKEND=django\.core\.mail\.backends\.console\.EmailBackend/)
- assert.match(sample,/QUIZ_JUDGE_IMAGE=edusphere-quiz-judge:phase10/)
+ assert.match(sample,/QUIZ_JUDGE_IMAGE=edusphere-quiz-judge:atlas-preview3/)
  assert.match(sample,/ODBC_PASSWORD=REPLACE_WITH_APP_USER_PASSWORD/)
 })
 test('Fresh install provides separate read-only Oracle verification',()=>{

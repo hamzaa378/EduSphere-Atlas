@@ -40,4 +40,26 @@ class RuntimeProfileTests(unittest.TestCase):
         from quiz.coding_judge import _select_judge_image
         self.assertEqual(_select_judge_image('java',self.config),('judge:baseline',False))
 
+class OptionalImagePackagingTests(unittest.TestCase):
+    def test_optional_profiles_inherit_worker(self):
+        for name in ('Dockerfile.libraries','Dockerfile.datascience'):
+            with self.subTest(name=name):
+                source=(ROOT/'quiz/judge'/name).read_text()
+                self.assertIn('ARG ATLAS_JUDGE_BASE=edusphere-quiz-judge:atlas-preview3',source)
+                self.assertIn('FROM ${ATLAS_JUDGE_BASE}',source)
+                self.assertIn('test -f /opt/edusphere/worker.py',source)
+                self.assertIn('test -f /opt/edusphere/comparison.py',source)
+                self.assertFalse(any(line.lstrip().upper().startswith(('COPY ','ADD ','ENTRYPOINT ')) for line in source.splitlines()))
+                self.assertIn('USER 10001:10001',source)
+    def test_native_smoke_retains_startup_diagnostics(self):
+        from unittest.mock import patch
+        import subprocess
+        spec=importlib.util.spec_from_file_location('native_smoke',ROOT.parent/'scripts/test_judge_native.py')
+        mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+        scenario=next(mod.scenarios('teaching-libraries'))
+        for rc, stdout, stderr, error in [(0,'','worker startup failed','Invalid judge JSON response'),(1,'','docker failure','Docker exit 1')]:
+            with self.subTest(rc=rc),patch.object(mod.subprocess,'run',return_value=subprocess.CompletedProcess([],rc,stdout,stderr)):
+                result=mod.run('test:image','teaching-libraries',scenario)
+                self.assertFalse(result['pass_']);self.assertEqual(result['error'],error);self.assertEqual(result['stderr_excerpt'],stderr)
+
 if __name__=='__main__':unittest.main()

@@ -1,6 +1,8 @@
 # Build this ONLY after phase11 baseline judge passes its own Docker tests.
-FROM edusphere-quiz-judge:phase11b
+ARG ATLAS_JUDGE_BASE=edusphere-quiz-judge:atlas-preview3
+FROM ${ATLAS_JUDGE_BASE}
 USER root
+RUN test -f /opt/edusphere/worker.py && test -f /opt/edusphere/comparison.py
 # Prebuilt wheels; keep packages inside the isolated judge, not the Django venv.
 RUN python3 -m pip install --no-cache-dir --only-binary=:all: \
     numpy==2.2.6 pandas==2.3.3 scipy==1.16.2 scikit-learn==1.7.2 \

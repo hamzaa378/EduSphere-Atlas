@@ -520,7 +520,9 @@ def get_student_coding_metadata(question_ids):
             spec = json.loads(row.get('coding_config') or '{}')
             enabled = spec.get('languages', [])
             public_cases = [
-                {'input': case['input'], 'expected_output': case['expected_output']}
+                {'input': case['input'], 'expected_output': case['expected_output'],
+                 **({'accepted_outputs':case['accepted_outputs']} if case.get('accepted_outputs') else {}),
+                 **({k:case[k] for k in ('comparison','absolute_tolerance','relative_tolerance') if k in case})}
                 for case in spec.get('tests', []) if case.get('hidden') is False
             ]
             metadata[int(row['question_id'])] = {
@@ -853,7 +855,7 @@ def list_student_quiz_attempts(student_id):
             c.COURSE_NAME,
             (SELECT COUNT(*) FROM {object_name('QUIZ_QUESTION_GRADE')} qqg
              JOIN {object_name('QUESTION')} qn ON qn.QUESTION_ID=qqg.QUESTION_ID
-             WHERE qqg.GRADING_ID=qg.GRADING_ID AND qn.QUESTION_TYPE='LONG_TEXT') AS LONG_TEXT_COUNT,
+             WHERE qqg.GRADING_ID=qg.GRADING_ID AND qn.QUESTION_TYPE IN ('LONG_TEXT','CODING')) AS LONG_TEXT_COUNT,
             CASE WHEN (q.CLOSE_AT IS NOT NULL AND SYSTIMESTAMP > q.CLOSE_AT)
                  OR (SELECT COUNT(*) FROM {object_name('QUIZ_ATTEMPT')} qa2
                      WHERE qa2.QUIZ_ID=qa.QUIZ_ID AND qa2.STUDENT_ID=qa.STUDENT_ID
@@ -1074,7 +1076,7 @@ def get_attempt_result_context(attempt_id):
             q.CLOSE_AT,
             (SELECT COUNT(*) FROM {object_name('QUIZ_QUESTION_GRADE')} qqg
              JOIN {object_name('QUESTION')} qn ON qn.QUESTION_ID=qqg.QUESTION_ID
-             WHERE qqg.GRADING_ID=qg.GRADING_ID AND qn.QUESTION_TYPE='LONG_TEXT') AS LONG_TEXT_COUNT,
+             WHERE qqg.GRADING_ID=qg.GRADING_ID AND qn.QUESTION_TYPE IN ('LONG_TEXT','CODING')) AS LONG_TEXT_COUNT,
             CASE WHEN (q.CLOSE_AT IS NOT NULL AND SYSTIMESTAMP > q.CLOSE_AT)
                  OR (SELECT COUNT(*) FROM {object_name('QUIZ_ATTEMPT')} qa2
                      WHERE qa2.QUIZ_ID=qa.QUIZ_ID AND qa2.STUDENT_ID=qa.STUDENT_ID

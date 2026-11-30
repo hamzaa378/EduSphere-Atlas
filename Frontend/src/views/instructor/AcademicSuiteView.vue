@@ -145,7 +145,7 @@ onMounted(()=>{if(isAdmin.value)loadApprovals();else run(loadOfferings)})
     <div class="page-heading"><div><div class="eyebrow">Academic completion · Phase 51</div><h1>Assessment and grade operations</h1><p>Plan assessments, model weights, reuse teaching definitions and request independently reviewed corrections.</p></div></div>
     <div v-if="error" class="notice notice-error" role="alert">{{error}}</div>
     <div v-if="message" class="notice notice-info" role="status">{{message}}</div>
-    <div class="notice notice-warning">Official single-answer MCQ subset draws can now be enabled through Question Bank after a structural preflight and instructor review. This draft planner itself never publishes an exam or discloses hidden answers.</div>
+    <div class="notice notice-warning">Official objective-question subset draws can now be enabled through Question Bank after a structural preflight and instructor review. This draft planner itself never publishes an exam or discloses hidden answers.</div>
 
     <template v-if="isInstructor">
       <section class="card" style="padding:20px;margin-bottom:18px">
@@ -156,7 +156,7 @@ onMounted(()=>{if(isAdmin.value)loadApprovals();else run(loadOfferings)})
         <p class="help">{{current?.course_name || 'Only assigned courses appear here.'}}</p>
       </section>
 
-      <p class="help">Existing question IDs must come from the authorized question bank. The multi-section draft composer does not publish an exam. For a single-section, equal-mark official MCQ subset, use the reviewed activation controls in Question Bank.</p>
+      <p class="help">Existing question IDs must come from the authorized question bank. The multi-section draft composer does not publish an exam. For a equal-mark official choice-question subset, use the reviewed activation controls in Question Bank.</p>
       <AcademicDraftComposer :offering-id="offeringId" @message="message=$event"/>
 
       <section class="card" style="padding:20px;margin-bottom:18px">

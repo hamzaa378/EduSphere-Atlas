@@ -19,6 +19,7 @@ from .views import (
     QuestionDetailView,
     QuestionCreateView,
     QuestionBulkImportView,
+    QuestionRemovalView,
     QuestionOptionCreateView,
     AddQuestionToQuizView,
     ResponseOptionView,
@@ -126,6 +127,7 @@ urlpatterns = [
     path('questions/<int:question_id>/coding-config/', QuestionCodingConfigView.as_view(), name='question-coding-config'),
     path("questions/", QuestionListView.as_view(), name="question-list"),
     path("questions/create/", QuestionCreateView.as_view(), name="question-create"),
+    path("questions/remove/", QuestionRemovalView.as_view(), name="question-removal"),
     path("questions/import/", QuestionBulkImportView.as_view(), name="question-bulk-import"),
     path(
         "questions/options/create/",

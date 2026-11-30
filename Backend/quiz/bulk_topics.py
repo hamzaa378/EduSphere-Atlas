@@ -33,7 +33,7 @@ def bulk_topics(user, payload):
         raise ValidationError('Topic must be at most 80 safe characters.')
     dry=payload.get('dry_run',False)
     def validate_all():
-        for qid in ids:
+        for qid in sorted(ids):
             # Lock target rows before checking attempts and writing; no partial commits.
             if not dry:
                 locked=fetch_one(f'SELECT QUESTION_ID FROM {object_name("QUESTION")} WHERE QUESTION_ID=? FOR UPDATE',(qid,))

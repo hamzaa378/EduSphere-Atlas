@@ -35,7 +35,7 @@ docs/            Setup and release scope
 
 ## Release status
 
-Preview based on Phase 75 HF1. The 76-table schema was structurally verified on the development database after native recovery; the consolidated *empty-schema installation* is a new distribution and still requires native Oracle execution. Live write workflows, browser acceptance, concurrency, judge isolation, and production deployment are not certified. See [release scope](docs/RELEASE_SCOPE.md) and [security](SECURITY.md).
+**v1.0.0-preview.3 (HF2)** — [behavioral grading and import improvements](docs/PREVIEW_3.md). Project repository: [hamzaa378/EduSphere-Atlas](https://github.com/hamzaa378/EduSphere-Atlas). No database migration is required from preview.1 or preview.2. Preview based on Phase 75 HF1. The 76-table schema was structurally verified on the development database after native recovery; the consolidated *empty-schema installation* is a new distribution and still requires native Oracle execution. Live write workflows, browser acceptance, concurrency, judge isolation, and production deployment are not certified. See [release scope](docs/RELEASE_SCOPE.md), [security](SECURITY.md), and [HF2 verification](docs/PACKAGE_VERIFICATION.md#hf2-github-source-consolidation).
 
 ## License
 

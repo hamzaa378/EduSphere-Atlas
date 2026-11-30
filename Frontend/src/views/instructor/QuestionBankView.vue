@@ -1,5 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import StagedQuestionEditor from '../../components/StagedQuestionEditor.vue'
+import CodingComparisonFields from '../../components/CodingComparisonFields.vue'
 import AppShell from '../../components/AppShell.vue'
 import SectionCard from '../../components/SectionCard.vue'
 import DataTable from '../../components/DataTable.vue'
@@ -18,34 +20,58 @@ import {insertAuthoringSnippet,previewBlocks,authorSnippets,validateCodingSample
 import {reviewQuestion,bankReviewSummary,visibleBankSelection} from '../../utils/phase25BankReview.js'
 
 const importBatch=ref(null),importPreview=ref(null),importError=ref(''),importBusy=ref(false)
+const pasteImport=ref(''),pasteFormat=ref('csv'),keepDuplicates=ref(false)
+const lastImported=ref([]),removeBusy=ref(false)
+// A staged edit is local; revalidate the entire batch before committing.
+const editingImportRow=ref(null)
+function cancelImportEdit(){editingImportRow.value=null}
+function editImportRow(i){if(!importBusy.value)editingImportRow.value=i}
+function saveImportEdit(row){
+ if(importBusy.value||editingImportRow.value===null)return
+ const next=[...importBatch.value.questions];next[editingImportRow.value]=row;importBatch.value={questions:next};importPreview.value=null;cancelImportEdit();previewImport()
+}
+function downloadStagedBatch(){if(!importBatch.value)return;const url=URL.createObjectURL(new Blob([JSON.stringify(importBatch.value,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='edusphere_staged_questions.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+async function removeSavedQuestions(ids){
+ if(removeBusy.value||!ids.length||!window.confirm(`Remove ${ids.length} unused question(s) permanently? Questions used by quizzes, drafts or version histories are protected.`))return
+ removeBusy.value=true;const epoch=getAuthEpoch()
+ try{const result=await api.quizzes.removeQuestions(ids.map(Number));if(epoch!==getAuthEpoch())return;lastImported.value=lastImported.value.filter(id=>!result.removed_ids.includes(id));toast.success(`Removed ${result.count} questions.`);await refreshBank()}catch(e){if(epoch===getAuthEpoch())toast.error(e.message||'Unable to remove questions. No partial deletion.')}finally{removeBusy.value=false}
+}
+function clearImport(){cancelImportEdit();importBatch.value=null;importPreview.value=null;importError.value='';pasteImport.value='';keepDuplicates.value=false}
+function removeImportRows(indices){if(importBusy.value||!importBatch.value)return;cancelImportEdit();const selected=new Set(indices);importBatch.value={questions:importBatch.value.questions.filter((_,i)=>!selected.has(i+1))};importPreview.value=null;importError.value='';if(importBatch.value.questions.length)previewImport();else clearImport()}
+function loadPastedImport(){if(importBusy.value)return;cancelImportEdit();try{importBatch.value=parseQuestionImport('paste.'+pasteFormat.value,pasteImport.value,{allowInvalidRows:true});keepDuplicates.value=false;previewImport()}catch(e){importBatch.value=null;importPreview.value=null;importError.value=e.message}}
+
 async function chooseImport(event){
-  importBatch.value=null;importPreview.value=null;importError.value=''
+  if(importBusy.value)return
+  cancelImportEdit();const epoch=getAuthEpoch();importBatch.value=null;importPreview.value=null;importError.value=''
   const file=event.target?.files?.[0]
   if(!file)return
   try{
     if(file.size>250_000)throw new Error('Maximum file size is 250 KB.')
-    importBatch.value=parseQuestionImport(file.name,await file.text())
-  }catch(e){importError.value=e.message}
+    const content=await file.text();if(epoch!==getAuthEpoch())return
+    importBatch.value=parseQuestionImport(file.name,content,{allowInvalidRows:true});keepDuplicates.value=false;await previewImport()
+  }catch(e){if(epoch===getAuthEpoch())importError.value=e.message}finally{event.target.value=''}
 }
 async function previewImport(){
   if(!importBatch.value||importBusy.value)return
-  importBusy.value=true;importError.value='';importPreview.value=null
-  try{importPreview.value=await api.quizzes.importQuestions({...importBatch.value,dry_run:true})}
-  catch(e){importError.value=e.message}finally{importBusy.value=false}
+  const epoch=getAuthEpoch();importBusy.value=true;importError.value='';importPreview.value=null
+  try{const result=await api.quizzes.importQuestions({...importBatch.value,dry_run:true});if(epoch===getAuthEpoch())importPreview.value=result}
+  catch(e){if(epoch===getAuthEpoch())importError.value=e.message}finally{importBusy.value=false}
 }
 async function commitImport(){
-  if(!importPreview.value||!importBatch.value||importBusy.value)return
+  if(!importPreview.value||!importBatch.value||importBusy.value||editingImportRow.value!==null||importPreview.value.errors?.length)return
   const collisions=importPreview.value.duplicates?.length||0
+  if(collisions&&!keepDuplicates.value){removeImportRows(importPreview.value.duplicates.map(d=>d.row));return}
   const warning=collisions?` ${collisions} rows match questions already visible in your bank. New copies will still be created.`:''
   if(!window.confirm(`Create ${importPreview.value.count} NEW questions? No quizzes will be changed automatically.${warning}`))return
-  importBusy.value=true;importError.value=''
+  const epoch=getAuthEpoch();importBusy.value=true;importError.value=''
   try{
     const result=await api.quizzes.importQuestions({...importBatch.value,dry_run:false,
       acknowledge_duplicates:collisions>0})
-    toast.success(`Created ${result.created_ids.length} new questions.`)
-    importBatch.value=null;importPreview.value=null
+    if(epoch!==getAuthEpoch())return
+    lastImported.value=result.created_ids.map(Number);toast.success(`Created ${result.created_ids.length} new questions.`)
+    clearImport()
     await refreshBank()
-  }catch(e){importError.value=e.message}finally{importBusy.value=false}
+  }catch(e){if(epoch===getAuthEpoch())importError.value=e.message}finally{importBusy.value=false}
 }
 function downloadCsvTemplate(){
   const url=URL.createObjectURL(new Blob(['\uFEFF'+exampleQuestionCsv()],{type:'text/csv;charset=utf-8'}))
@@ -124,13 +150,14 @@ const composerProblems=computed(()=>{
  }
  if(createForm.question_type==='CODING'){
    if(!quickCoding.languages.length)problems.push('Choose at least one compiler language')
-   if(quickCoding.tests.some(t=>!t.expected_output.trim()))problems.push('Give each coding test its expected output')
+   if(!quickCoding.tests.length)problems.push('Add at least one behavioral test')
  }
  return problems
 })
 
 function addQuickOption(){if(quickOptions.value.length<12)quickOptions.value.push({text:'',correct:false})}
-function removeQuickOption(i){if(quickOptions.value.length<=2)return;quickOptions.value.splice(i,1);if(quickSingleCorrect.value>=quickOptions.value.length)quickSingleCorrect.value=0}
+function removeQuickOption(i){if(quickOptions.value.length<=2)return;quickOptions.value.splice(i,1);if(i===quickSingleCorrect.value)quickSingleCorrect.value=0;else if(i<quickSingleCorrect.value)quickSingleCorrect.value--}
+function weightShare(tests,weight){const total=tests.reduce((sum,t)=>sum+(Number(t.weight)||0),0);return total>0?(100*Number(weight||0)/total).toFixed(1):"0.0"}
 function addQuickCodingTest(){if(quickCoding.tests.length<20)quickCoding.tests.push({input:'',expected_output:'',weight:1,hidden:true})}
 function removeQuickCodingTest(i){if(quickCoding.tests.length>1)quickCoding.tests.splice(i,1)}
 const attachSearch=ref('')
@@ -276,10 +303,9 @@ const topicFilter=ref('ALL')
 const availableTopics=computed(()=>[...new Set(questions.value.map(q=>String(q.topic_tag||'').trim()).filter(Boolean))].sort())
 const batchIds=ref([]),batchBusy=ref(false),batchMarks=ref(1),batchStart=ref(1),batchProgress=ref('')
 function toggleBatch(q){
-  if(q.question_type!=='MCQ_SINGLE')return
   const id=String(q.question_id)
-  batchIds.value=batchIds.value.includes(id)?batchIds.value.filter(x=>x!==id):batchIds.value.length<20?[...batchIds.value,id]:batchIds.value
-  if(batchIds.value.length===20)batchProgress.value='Batch limit: 20 questions per operation.'
+  batchIds.value=batchIds.value.includes(id)?batchIds.value.filter(x=>x!==id):batchIds.value.length<50?[...batchIds.value,id]:batchIds.value
+  if(batchIds.value.length===50)batchProgress.value='Batch limit: 50 questions per operation.'
 }
 const batchQuestions=computed(()=>batchIds.value.map(id=>questions.value.find(q=>String(q.question_id)===id)).filter(Boolean))
 async function attachBatch(){
@@ -288,7 +314,6 @@ async function attachBatch(){
   if(!Number.isSafeInteger(order)||order<1||!Number.isFinite(marks)||marks<=0||marks>1000){toast.error('Enter a valid starting order and positive marks.');return}
   const batch=[...batchQuestions.value],quizId=Number(selectedQuiz.value.quiz_id),epoch=getAuthEpoch(),ticket=bankGeneration
   const current=()=>epoch===getAuthEpoch()&&ticket===bankGeneration&&Number(selectedQuiz.value?.quiz_id)===quizId&&batch.map(q=>String(q.question_id)).join(',')===batchIds.value.join(',')
-  if(batch.some(q=>q.question_type!=='MCQ_SINGLE')){toast.error('This batch queue accepts single-answer MCQs only.');return}
   if(!window.confirm(`Attach ${batch.length} questions to ${selectedQuiz.value.quiz_title} starting at order ${order}? The whole batch commits or rolls back together. Existing attempts remain protected.`))return
   batchBusy.value=true;batchProgress.value='Checking readiness…'
   try{
@@ -371,8 +396,8 @@ async function createQuestion(){
   }
   if(createForm.question_type==='CODING'){
     if(!quickCoding.languages.length){toast.error('Select at least one programming language.');return}
-    if(quickCoding.tests.some(t=>!String(t.expected_output).trim()||!Number.isInteger(Number(t.weight))||Number(t.weight)<1||Number(t.weight)>100)){
-      toast.error('Every coding test needs expected output and a positive weight.');return
+    if(quickCoding.tests.some(t=>typeof t.expected_output!=='string'||!Number.isInteger(Number(t.weight))||Number(t.weight)<1||Number(t.weight)>100)){
+      toast.error('Each test needs a valid positive weight. Blank expected output means the program should print nothing.');return
     }
     payload.coding_config={languages:[...quickCoding.languages],tests:quickCoding.tests.map(t=>({...t,weight:Number(t.weight)}))}
   }
@@ -470,7 +495,7 @@ async function inspectAssessment(){
 
 
 watch(()=>attachForm.quiz_id,()=>{assessmentGeneration++;assessmentAudit.value=null;assessmentAuditError.value='';assessmentAuditBusy.value=false;publicationChecked.value=[];officialPreview.value=null;officialReviewed.value=false},{flush:'sync'})
-watch(()=>[auth.state.user?.username,auth.state.user?.role],()=>{bankGeneration++;quizChoicesGeneration++;assessmentGeneration++;officialGeneration++;clearQuestionDetail();questions.value=[];quizzes.value=[];availableOfferings.value=[];batchIds.value=[];bulkTagIds.value=[];bulkTagPreview.value=null;loading.value=false;bankBusy.value=false;attachForm.quiz_id='';assessmentAudit.value=null;assessmentAuditBusy.value=false;officialPreview.value=null;officialReviewed.value=false;officialBusy.value=false})
+watch(()=>[auth.state.user?.username,auth.state.user?.role],()=>{clearImport();lastImported.value=[];bankGeneration++;quizChoicesGeneration++;assessmentGeneration++;officialGeneration++;clearQuestionDetail();questions.value=[];quizzes.value=[];availableOfferings.value=[];batchIds.value=[];bulkTagIds.value=[];bulkTagPreview.value=null;loading.value=false;bankBusy.value=false;attachForm.quiz_id='';assessmentAudit.value=null;assessmentAuditBusy.value=false;officialPreview.value=null;officialReviewed.value=false;officialBusy.value=false})
 onUnmounted(()=>{bankGeneration++;detailGeneration++;readinessGeneration++;quizChoicesGeneration++;assessmentGeneration++;officialGeneration++})
 onMounted(() => {
   void load()
@@ -517,8 +542,8 @@ onMounted(() => {
                 <strong>Test case {{i+1}}</strong>
                 <div class="form-grid form-grid-3">
                   <div class="field"><label>Standard input</label><textarea class="textarea" v-model="t.input" rows="2" placeholder="Optional stdin"/></div>
-                  <div class="field"><label>Expected output</label><textarea class="textarea" v-model="t.expected_output" rows="2" required/></div>
-                  <div class="field"><label>Weight</label><input class="input" v-model.number="t.weight" type="number" min="1" max="100" step="1" required/><label><input type="checkbox" v-model="t.hidden"/> Hidden from students</label></div>
+                  <div class="field"><label>Expected output (blank = no output)</label><textarea class="textarea" v-model="t.expected_output" rows="2"/><CodingComparisonFields :test="t"/><label>Other accepted outputs (one per line)</label><textarea class="textarea" :value="(t.accepted_outputs||[]).join('\n')" @change="t.accepted_outputs=$event.target.value.split('\n').filter(x=>x.length)" rows="2"/></div>
+                  <div class="field"><label>Weight</label><input class="input" v-model.number="t.weight" type="number" min="1" max="100" step="1" required/><small>{{weightShare(quickCoding.tests,t.weight)}}% of suggested marks</small><label><input type="checkbox" v-model="t.hidden"/> Hidden from students</label></div>
                 </div>
                 <button v-if="quickCoding.tests.length>1" class="btn btn-soft btn-sm" type="button" @click="removeQuickCodingTest(i)">Remove test</button>
               </div>
@@ -532,7 +557,7 @@ onMounted(() => {
                 <ol><li v-for="(opt,i) in quickOptions" :key="i">{{opt.text.trim()||`Choice ${i+1}`}} <span v-if="createForm.question_type==='MCQ_SINGLE'?Number(quickSingleCorrect)===i:opt.correct" class="bank-correct-label">✓ correct</span></li></ol>
                 <small>{{quickCorrectCount}} correct {{quickCorrectCount===1?'option':'options'}} marked. Correct labels are not part of the student quiz response.</small>
               </template>
-              <template v-else-if="createForm.question_type==='CODING'"><p>{{quickCoding.languages.length}} language(s), {{quickCoding.tests.length}} test(s), {{quickCoding.tests.filter(t=>t.hidden).length}} hidden. Hidden expected outputs are never published to student APIs.</p><ul v-if="codingSampleWarnings.length" class="bank-draft-warnings"><li v-for="warning in codingSampleWarnings" :key="warning">{{warning}}</li></ul><p v-else class="help">Test cases have distinct input and at least one public example.</p></template>
+              <template v-else-if="createForm.question_type==='CODING'"><p>{{quickCoding.languages.length}} language(s), {{quickCoding.tests.length}} test(s), {{quickCoding.tests.filter(t=>t.hidden).length}} hidden. Hidden expected outputs are never published to student APIs. Test weights determine suggested marks; instructors can adjust the final grade.</p><ul v-if="codingSampleWarnings.length" class="bank-draft-warnings"><li v-for="warning in codingSampleWarnings" :key="warning">{{warning}}</li></ul><p v-else class="help">Test cases have distinct input and at least one public example.</p></template>
               <template v-else><small>Additional answer/grading rules can be configured from Question details after creation.</small></template>
               <ul v-if="composerProblems.length" class="bank-draft-warnings"><li v-for="message in composerProblems" :key="message">{{message}}</li></ul>
               <div v-else class="help">Ready to submit for server validation.</div>
@@ -549,7 +574,7 @@ onMounted(() => {
             <div class="field full"><button type="button" class="btn btn-soft" :disabled="!attachForm.quiz_id||assessmentAuditBusy" @click="inspectAssessment">{{assessmentAuditBusy?'Inspecting…':'Check assessment readiness'}}</button><p class="help">This is an advisory review. Official subset selection is configured separately below.</p></div>
             <div v-if="isOfficialQuiz" class="field full" style="padding:15px;border:1px solid var(--border-color,#cbd5e1);border-radius:12px" aria-label="Official randomized assessment forms">
               <strong>Official randomized forms · instructor review required</strong>
-              <p class="help">Only equal-mark single-answer MCQs are supported. The drawn score must exactly match the assessment component maximum. Existing student attempts and grade records are never rewritten. Manual difficulty-equivalence review is still required.</p>
+              <p class="help">Equal-mark single-choice, multiple-choice and true/false questions are supported. Each attempt receives the same number of questions of each type. Disable the subset before changing its membership. The drawn score must exactly match the assessment component maximum. Existing student attempts and grade records are never rewritten. Manual difficulty-equivalence review is still required.</p>
               <label for="official-draw-count">Questions per student attempt</label>
               <input id="official-draw-count" v-model.number="officialDraw" class="input" type="number" min="1" max="500" step="1" style="max-width:130px" @input="officialPreview=null;officialReviewed=false"/>
               <div style="display:flex;flex-wrap:wrap;gap:9px;margin-top:10px">
@@ -559,6 +584,7 @@ onMounted(() => {
               </div>
               <div v-if="officialPreview" class="notice" :class="officialPreview.eligible?'notice-info':'notice-warning'" role="status" style="margin-top:10px">
                 <strong>{{officialPreview.eligible?'Structurally eligible':'Not ready'}}:</strong> {{officialPreview.pool_size}} pooled questions, {{officialPreview.draw_count}} per attempt, official component maximum {{officialPreview.component_max_marks}}.
+                <p v-if="officialPreview.eligible">Questions per type: <span v-for="(count,kind) in officialPreview.type_draw_counts" :key="kind">{{kind.replaceAll('_',' ')}}: {{count}} · </span></p>
                 <ul v-if="officialPreview.issues.length"><li v-for="(issue,i) in officialPreview.issues" :key="i">{{issue}}</li></ul>
                 <label v-if="officialPreview.eligible" style="display:block;margin-top:8px"><input v-model="officialReviewed" type="checkbox"/> I reviewed the question difficulty, fairness, and permitted accommodations for this form.</label>
               </div>
@@ -569,15 +595,19 @@ onMounted(() => {
           </form>
         </SectionCard>
       </div>
-      <SectionCard id="bank-import" title="Bulk question import" subtitle="Add up to 50 MCQs or coding problems in a single transaction. Preview is read-only.">
+      <SectionCard id="bank-import" title="Bulk question import" subtitle="Add up to 50 objective or coding questions together. Preview and repair rows before saving.">
         <div class="form-grid">
-          <div class="field full"><label for="question-import-file">Question file (.csv or .json)</label><input id="question-import-file" class="input" type="file" accept=".csv,.json,text/csv,application/json" :disabled="importBusy" @change="chooseImport"/><p class="help">CSV uses question_text, topic, option_a through option_d and correct_option (A–D). JSON supports MCQ_SINGLE, MCQ_MULTI, TRUE_FALSE and CODING with tests and languages. Download the example for the exact format.</p></div>
-          <div class="field full" style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn btn-secondary" @click="downloadCsvTemplate">Download MCQ CSV template</button><button type="button" class="btn btn-secondary" @click="downloadImportExample">Download JSON example</button><button type="button" class="btn btn-secondary" :disabled="!importBatch||importBusy" @click="previewImport">Validate / preview</button><button type="button" class="btn btn-primary" :disabled="!importPreview||importBusy" @click="commitImport">{{importBusy?'Working…':'Create '+(importPreview?.count||0)+' questions'}}</button></div>
+          <div class="field full"><label for="question-import-file">Question file (.csv or .json)</label><input id="question-import-file" class="input" type="file" accept=".csv,.json,text/csv,application/json" :disabled="importBusy" @change="chooseImport"/><p class="help">CSV accepts reordered headers, optional topics, 2–12 choices and multiple answers such as A;C. Use TRUE or FALSE for rows without options. JSON also supports coding tests.</p></div>
+          <div class="field full"><label for="paste-question-import">Or paste CSV / JSON</label><select v-model="pasteFormat" class="select" :disabled="importBusy"><option value="csv">CSV</option><option value="json">JSON</option></select><textarea id="paste-question-import" v-model="pasteImport" class="textarea" rows="4" :disabled="importBusy" placeholder="Paste questions here"/><button type="button" class="btn btn-secondary" :disabled="importBusy||!pasteImport.trim()" @click="loadPastedImport">Load and preview pasted questions</button></div>
+          <div class="field full" style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn btn-secondary" @click="downloadCsvTemplate">Download MCQ CSV template</button><button type="button" class="btn btn-secondary" @click="downloadImportExample">Download JSON example</button><button type="button" class="btn btn-secondary" :disabled="!importBatch||importBusy" @click="previewImport">Validate / preview</button><button type="button" class="btn btn-primary" :disabled="!importPreview||importBusy||editingImportRow!==null||!!importPreview.errors?.length||(!keepDuplicates&&!!importPreview.duplicates?.length)" @click="commitImport">{{importBusy?'Working…':'Create '+(importPreview?.count||0)+' questions'}}</button><button type="button" class="btn btn-soft" :disabled="importBusy||!importBatch" @click="clearImport">Clear batch</button></div>
         </div>
+        <div v-if="lastImported.length" class="notice notice-info">Last import: {{lastImported.length}} questions. <button class="btn btn-secondary" type="button" :disabled="removeBusy||importBusy" @click="removeSavedQuestions(lastImported)">Remove last import</button></div>
         <p v-if="importError" role="alert" class="notice notice-error">{{importError}}</p>
-        <div v-if="importPreview" class="notice notice-info" role="status"><strong>{{importPreview.count}} validated questions.</strong> {{JSON.stringify(importPreview.types)}}. None has been saved yet. Duplicate text within the file is rejected, and all rows are committed together.</div>
-        <div v-if="importPreview?.duplicates?.length" class="notice notice-warning" role="status"><strong>{{importPreview.duplicates.length}} possible existing-bank duplicates.</strong> Confirm that you want independent copies before importing. <ul><li v-for="item in importPreview.duplicates" :key="item.row">Import row {{item.row}} matches existing question ID(s): {{item.matching_question_ids.join(', ')}}</li></ul></div>
-        <ol v-if="importPreview" style="max-height:280px;overflow-y:auto;padding-left:24px"><li v-for="item in importPreview.preview" :key="item.row">{{item.question_type}} · {{item.question_text}} <small v-if="item.topic">({{item.topic}})</small></li></ol>
+        <div v-if="importPreview" class="notice notice-info" role="status"><strong>{{importPreview.count}} validated questions.</strong> {{JSON.stringify(importPreview.types)}}. None has been saved yet. Remove unwanted or invalid rows below, then import the remaining valid rows together.</div>
+        <div v-if="importPreview?.errors?.length" class="notice notice-error" role="alert"><strong>{{importPreview.errors.length}} rows need attention.</strong><ul><li v-for="item in importPreview.errors" :key="item.row">Row {{item.row}}: {{item.message}} <button type="button" class="btn btn-soft btn-sm" :disabled="importBusy" @click="removeImportRows([item.row])">Remove row</button></li></ul><button type="button" class="btn btn-secondary" :disabled="importBusy" @click="removeImportRows(importPreview.errors.map(e=>e.row))">Remove all invalid rows</button></div>
+        <div v-if="importPreview?.duplicates?.length" class="notice notice-warning" role="status"><strong>{{importPreview.duplicates.length}} possible existing-bank duplicates.</strong> <button type="button" class="btn btn-secondary" :disabled="importBusy" @click="removeImportRows(importPreview.duplicates.map(d=>d.row))">Skip duplicates</button> <label><input type="checkbox" v-model="keepDuplicates" :disabled="importBusy"/> Keep independent copies</label></div>
+        <div v-if="importBatch" class="toolbar"><button type="button" class="btn btn-secondary" :disabled="importBusy" @click="downloadStagedBatch">Download staged batch (includes answers)</button></div><ol v-if="importBatch" style="max-height:280px;overflow-y:auto;padding-left:24px"><li v-for="(item,i) in importBatch.questions" :key="i" style="margin-bottom:8px">{{item?.question_type||'MCQ_SINGLE'}} · {{String(item?.question_text||'(Missing question text)').slice(0,180)}} <button type="button" class="btn btn-soft btn-sm" :disabled="importBusy" @click="removeImportRows([i+1])">Remove</button> <button type="button" class="btn btn-secondary btn-sm" :disabled="importBusy" @click="editImportRow(i)">Edit row</button></li></ol>
+        <div v-if="editingImportRow!==null" class="field full"><label>Repair row {{editingImportRow+1}}</label><StagedQuestionEditor :key="editingImportRow" :row="importBatch.questions[editingImportRow]" @save="saveImportEdit" @cancel="cancelImportEdit"/></div>
       </SectionCard>
       <SectionCard id="bank-library" title="Question bank" subtitle="Search reusable questions, filter by type, and open a question to manage its answer settings.">
         <div class="question-bank-tools">
@@ -593,13 +623,13 @@ onMounted(() => {
         <div class="notice notice-info" role="status"><strong>Authoring health: {{reviewSummary.total-reviewSummary.flagged}} / {{reviewSummary.total}} question(s) have no basic metadata warnings.</strong> {{reviewSummary.flagged}} need author review, including {{reviewSummary.untagged}} without a topic. This is advisory only; it does not validate correct answers, hidden tests, or exam readiness.</div>
         <p v-if="bankError" class="notice notice-error" role="alert">{{bankError}} <button type="button" class="btn btn-soft" @click="refreshBank">Retry</button></p><p v-if="bankBusy" role="status">Loading selected bank…</p>
         <p class="help" v-if="bankScope!=='teacher'">Shows questions already attached to quizzes in the selected {{bankScope}}. Unattached questions remain in the teacher bank.</p>
-        <button class="btn btn-soft" type="button" :disabled="bulkTagBusy||!filteredQuestions.length" @click="selectFilteredTopics">Select filtered for topic edit (max 50)</button>
+        <button class="btn btn-soft" type="button" :disabled="bulkTagBusy||!filteredQuestions.length" @click="selectFilteredTopics">Select filtered questions (max 50)</button>
         <button class="btn btn-secondary" type="button" style="margin-bottom:10px" @click="exportBankInventory">Export filtered inventory (CSV)</button>
-        <DataTable :rows="filteredQuestions" :columns="[{key:'question_text',label:'Question'},{key:'question_type',label:'Type'},{key:'topic_tag',label:'Topic'},{key:'option_count',label:'Options'}]" :searchable="false" empty="No questions match these filters."><template #cell-question_type="{value}"><StatusBadge :value="value" /></template><template #cell-topic_tag="{value}">{{value||'Not tagged'}}</template><template #actions="{row}"><div style="display:flex;flex-wrap:wrap;gap:6px"><button class="btn btn-soft btn-sm" :class="{ 'btn-secondary': detail?.question?.question_id === row.question_id }" @click="showQuestion(row.question_id)">{{ detail?.question?.question_id === row.question_id ? 'Selected' : 'Open details' }}</button><button class="btn btn-soft btn-sm" type="button" :aria-pressed="bulkTagIds.includes(String(row.question_id))" :disabled="bulkTagBusy||(!bulkTagIds.includes(String(row.question_id))&&bulkTagIds.length>=50)" @click="toggleTopicBatch(row)">{{bulkTagIds.includes(String(row.question_id))?'Unselect topic':'Select topic'}}</button><button v-if="row.question_type==='MCQ_SINGLE'" class="btn btn-soft btn-sm" type="button" :aria-pressed="batchIds.includes(String(row.question_id))" :disabled="batchBusy||(!batchIds.includes(String(row.question_id))&&batchIds.length>=20)" @click="toggleBatch(row)">{{batchIds.includes(String(row.question_id))?'Remove from queue':'Queue for quiz'}}</button></div></template></DataTable>
-        <div class="p24-topic-card"><strong>Bulk edit academic topics ({{bulkTagIds.length}}/50)</strong><p class="help">Select questions above. Preview validates instructor ownership, editability and attempt locks; commit rechecks and saves in one Oracle transaction. This does not change any question answers or grades.</p><div class="p24-author-toolbar"><label>New topic<input v-model="bulkTopic" class="input" maxlength="80" placeholder="e.g. Algorithms" @input="bulkTagPreview=null" /></label><button type="button" class="btn btn-secondary" :disabled="bulkTagBusy||!bulkTagIds.length" @click="bulkTag(true)">Validate selection</button><button type="button" class="btn btn-primary" :disabled="bulkTagBusy||!bulkTagPreview" @click="bulkTag(false)">Apply to selected</button><button type="button" class="btn btn-soft" @click="bulkTagIds=[];bulkTagPreview=null">Clear</button></div><p v-if="bulkTagMessage" role="status" class="help">{{bulkTagMessage}}</p></div>
+        <DataTable :rows="filteredQuestions" :columns="[{key:'question_text',label:'Question'},{key:'question_type',label:'Type'},{key:'topic_tag',label:'Topic'},{key:'option_count',label:'Options'}]" :searchable="false" empty="No questions match these filters."><template #cell-question_type="{value}"><StatusBadge :value="value" /></template><template #cell-topic_tag="{value}">{{value||'Not tagged'}}</template><template #actions="{row}"><div style="display:flex;flex-wrap:wrap;gap:6px"><button class="btn btn-soft btn-sm" :class="{ 'btn-secondary': detail?.question?.question_id === row.question_id }" @click="showQuestion(row.question_id)">{{ detail?.question?.question_id === row.question_id ? 'Selected' : 'Open details' }}</button><button class="btn btn-soft btn-sm" type="button" :aria-pressed="bulkTagIds.includes(String(row.question_id))" :disabled="bulkTagBusy||(!bulkTagIds.includes(String(row.question_id))&&bulkTagIds.length>=50)" @click="toggleTopicBatch(row)">{{bulkTagIds.includes(String(row.question_id))?'Unselect':'Select'}}</button><button class="btn btn-soft btn-sm" type="button" :aria-pressed="batchIds.includes(String(row.question_id))" :disabled="batchBusy||(!batchIds.includes(String(row.question_id))&&batchIds.length>=50)" @click="toggleBatch(row)">{{batchIds.includes(String(row.question_id))?'Remove from queue':'Queue for quiz'}}</button></div></template></DataTable>
+        <div class="p24-topic-card"><button class="btn btn-secondary" type="button" :disabled="removeBusy||!bulkTagIds.length||bulkTagBusy" @click="removeSavedQuestions(bulkTagIds)">Remove selected unused questions</button><strong>Bulk edit academic topics ({{bulkTagIds.length}}/50)</strong><p class="help">Select questions above. Preview validates instructor ownership, editability and attempt locks; commit rechecks and saves in one Oracle transaction. This does not change any question answers or grades.</p><div class="p24-author-toolbar"><label>New topic<input v-model="bulkTopic" class="input" maxlength="80" placeholder="e.g. Algorithms" @input="bulkTagPreview=null" /></label><button type="button" class="btn btn-secondary" :disabled="bulkTagBusy||!bulkTagIds.length" @click="bulkTag(true)">Validate selection</button><button type="button" class="btn btn-primary" :disabled="bulkTagBusy||!bulkTagPreview" @click="bulkTag(false)">Apply to selected</button><button type="button" class="btn btn-soft" @click="bulkTagIds=[];bulkTagPreview=null">Clear</button></div><p v-if="bulkTagMessage" role="status" class="help">{{bulkTagMessage}}</p></div>
         <div style="padding:16px;margin-top:12px;border:1px solid var(--border-color,#cbd5e1);border-radius:10px">
-          <strong>Reviewed MCQ attachment queue ({{batchQuestions.length}} / 20)</strong>
-          <p class="help">The queue contains single-answer MCQs visible to your instructor account. A server transaction now attaches all selected questions or none. Authoring rights and attempt locks remain enforced.</p>
+          <strong>Question attachment queue ({{batchQuestions.length}} / 50)</strong>
+          <p class="help">Queue any authorized ready question type for standard quizzes. Existing randomized practice pools still require single-choice questions. Attach all selected questions in one transaction.</p>
           <p v-if="batchQuestions.length" class="help">Queued IDs: {{batchQuestions.map(q=>q.question_id).join(', ')}}</p>
           <div class="form-grid form-grid-3">
             <div class="field"><label>Starting question order</label><input v-model.number="batchStart" type="number" min="1" step="1" class="input"/></div>
@@ -607,7 +637,7 @@ onMounted(() => {
             <div class="field" style="justify-content:end"><label>Target quiz</label><strong>{{selectedQuiz?.quiz_title||'Select a quiz above'}}</strong></div>
           </div>
           <p v-if="batchProgress" role="status" class="help">{{batchProgress}}</p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" type="button" :disabled="batchBusy||!selectedQuiz||!batchQuestions.length" @click="attachBatch">{{batchBusy?'Processing…':'Validate and attach queued MCQs'}}</button><button type="button" class="btn btn-secondary" :disabled="batchBusy||!batchIds.length" @click="batchIds=[];batchProgress=''">Clear queue</button></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" type="button" :disabled="batchBusy||!selectedQuiz||!batchQuestions.length" @click="attachBatch">{{batchBusy?'Processing…':'Validate and attach queued questions'}}</button><button type="button" class="btn btn-secondary" :disabled="batchBusy||!batchIds.length" @click="batchIds=[];batchProgress=''">Clear queue</button></div>
         </div>
       </SectionCard>
       <SectionCard v-if="detail" title="Question details" subtitle="Correct-answer metadata is visible only in authoring views."><div class="notice notice-info" style="margin-bottom:16px"><strong>{{detail.question?.question_text}}</strong><br/>Question type: {{ displayLabel(detail.question?.question_type) }}<p v-if="reviewQuestion(detail.question).length" class="help">Authoring suggestions: {{reviewQuestion(detail.question).join('; ')}}</p></div><DataTable v-if="detail.options?.length" :rows="detail.options||[]" :columns="[{key:'option_order',label:'Order'},{key:'option_text',label:'Option'},{key:'is_correct',label:'Correct'}]"><template #cell-is_correct="{value}"><StatusBadge :value="value" /></template></DataTable><form v-if="!['FILL_BLANK','CODING'].includes(detail.question?.question_type)" class="form-grid form-grid-3" style="margin-top:18px" @submit.prevent="createOption"><div class="field"><label>Option text</label><input v-model="optionForm.option_text" class="input" required /></div><div class="field"><label>Correct?</label><select v-model="optionForm.is_correct" class="select"><option value="Y">Yes</option><option value="N">No</option></select></div><div class="field"><label>Order</label><input v-model="optionForm.option_order" type="number" min="1" class="input" required /></div><template v-if="detail.question?.question_type==='MATCHING'"><div class="field"><label>Side</label><select v-model="optionForm.match_side" class="select"><option value="L">Left</option><option value="R">Right</option></select></div><div class="field"><label>Match key</label><input v-model="optionForm.match_key" class="input" placeholder="A, B, C…" /></div></template><div class="field full"><button class="btn btn-primary" type="submit" :disabled="pending.option">{{pending.option?'Adding…':'Add option'}}</button></div></form></SectionCard>
@@ -651,8 +681,8 @@ onMounted(() => {
           <div v-for="(test,index) in codingForm.tests" :key="index" class="field full" style="border:1px solid var(--line,#ccc);padding:12px;border-radius:8px">
             <strong>Test case {{index+1}}</strong><div class="form-grid form-grid-3">
               <div class="field"><label>Standard input</label><textarea v-model="test.input" class="textarea" rows="3" /></div>
-              <div class="field"><label>Expected stdout</label><textarea v-model="test.expected_output" class="textarea" rows="3" /></div>
-              <div class="field"><label>Weight</label><input v-model.number="test.weight" type="number" min="1" max="100" class="input" /><label><input v-model="test.hidden" type="checkbox" /> Hidden test</label></div>
+              <div class="field"><label>Expected stdout (blank = no output)</label><textarea v-model="test.expected_output" class="textarea" rows="3" /><CodingComparisonFields :test="test"/><label>Other accepted outputs (one per line)</label><textarea class="textarea" :value="(test.accepted_outputs||[]).join('\n')" @change="test.accepted_outputs=$event.target.value.split('\n').filter(x=>x.length)" rows="2"/></div>
+              <div class="field"><label>Weight</label><input v-model.number="test.weight" type="number" min="1" max="100" class="input" /><small>{{weightShare(codingForm.tests,test.weight)}}% of suggested marks</small><label><input v-model="test.hidden" type="checkbox" /> Hidden test</label></div>
             </div><button type="button" class="btn btn-soft btn-sm" :disabled="codingForm.tests.length<=1" @click="removeCodingTest(index)">Remove case</button>
           </div>
           <div style="display:flex;gap:8px"><button type="button" class="btn btn-soft" :disabled="codingForm.tests.length>=20" @click="addCodingTest">Add test case</button><button class="btn btn-primary" type="submit">Save auto-grader</button></div>

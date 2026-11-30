@@ -1,4 +1,5 @@
 <script setup>
+import {outputMatches,comparisonLabels} from '../../utils/outputComparison.js'
 import LatePenaltyPreview from './LatePenaltyPreview.vue'
 import AssignmentVersionCompare from './AssignmentVersionCompare.vue'
 import { latestRows } from '../../utils/phase52Review.js'
@@ -45,8 +46,9 @@ const myHistoryAssignmentId=ref(null),historySampleError=ref('')
 const selectedPublicSamples=computed(()=>publicSampleCache.value[String(submitForm.assignment_id)]||[])
 const historyPublicSamples=computed(()=>publicSampleCache.value[String(myHistoryAssignmentId.value)]||[])
 const storedPublicSamples=computed(()=>publicSampleCache.value[String(storedSampleAssignmentId.value)]||[])
-function normalizeSampleOutput(value){return String(value??'').replace(/\r\n/g,'\n').replace(/\n+$/,'')}
-function samplePasses(result,expected){return result?.status==='success'&&normalizeSampleOutput(result.stdout)===normalizeSampleOutput(expected)}
+function samplePasses(result,expected){
+  return result?.status==='success'&&outputMatches(result.stdout,typeof expected==='string'?{expected_output:expected}:expected)
+}
 function sampleVerdict(result,expected){return samplePasses(result,expected)?'Output matches expected':`Status: ${result?.status||'unknown'} · Output differs`}
 async function fetchPublicSamples(assignmentId){
   if(!assignmentId)return []
@@ -511,7 +513,7 @@ async function loadInsights(){loadingInsights.value=true;try{const data=await ap
       <form class="form-grid" @submit.prevent="create">
       <InstructorPresetBar kind="assignment" :value="createForm" @apply="applyAssignmentPreset" />
         <div class="field"><label>Assessment type</label><select v-model="createForm.mode" class="select"><option value="PRACTICE">Practice · course-only points</option><option value="GRADED">Graded · assessment component</option></select></div>
-        <div class="field"><label>Submission format</label><select v-model="createForm.submission_mode" class="select"><option value="ANY">Written text or file</option><option value="CODE_ONLY">Coding exercise · auto-grade</option><option value="WEB_PROJECT">Frontend web project · HTML/CSS/JS (manual grading)</option></select></div>
+        <div class="field"><label>Submission format</label><select v-model="createForm.submission_mode" class="select"><option value="ANY">Written text or file</option><option value="CODE_ONLY">Coding exercise · suggested marks</option><option value="WEB_PROJECT">Frontend web project · HTML/CSS/JS (manual grading)</option></select></div>
         <div v-if="createForm.mode==='GRADED'" class="field"><label>Assessment component</label><select v-model="createForm.component_id" class="select" required><option disabled value="">Select assessment</option><option v-for="c in assignmentComponents" :key="c.component_id" :value="c.component_id">{{c.component_name}} · {{c.max_marks}} marks</option></select></div>
         <div v-if="createForm.mode==='PRACTICE'" class="field"><label>Practice maximum points</label><input v-model.number="createForm.practice_max_marks" type="number" min="0.01" max="999999.99" step="0.01" class="input" required/></div>
         <div class="field"><label>Due date &amp; time</label><input v-model="createForm.due_date" type="datetime-local" class="input" required/></div>
@@ -521,7 +523,7 @@ async function loadInsights(){loadingInsights.value=true;try{const data=await ap
         <div v-if="createForm.submission_mode==='CODE_ONLY'" class="field full coding-template">
           <div class="template-head"><label for="coding-tests">Programming languages and weighted test cases (JSON)</label><div class="toolbar"><button type="button" class="btn btn-soft btn-sm" @click="downloadConfig">Export template</button><button type="button" class="btn btn-soft btn-sm" @click="enableAllCodingLanguages">Enable all 10 languages</button><label class="btn btn-soft btn-sm" for="import-coding-tests">Import JSON</label><input id="import-coding-tests" type="file" accept=".json,application/json" class="visually-hidden" @change="importConfig"/></div></div>
           <textarea id="coding-tests" v-model="codingConfigText" rows="10" spellcheck="false" class="textarea code-box" required />
-          <small>All ten Docker judge languages are enabled by default for new coding assignments. You can remove languages from JSON to restrict an assignment. Existing assignments retain their saved allowed-language configuration. Hidden tests are saved server-side and never returned to student APIs. Updating test cases is blocked after submissions begin.</small>
+          <small>All ten Docker judge languages are enabled by default for new coding assignments. You can remove languages from JSON to restrict an assignment. Existing assignments retain their saved allowed-language configuration. Hidden tests are saved server-side and never returned to student APIs. Add optional accepted_outputs (array of strings) or comparison: tokens, unordered_tokens or numeric (absolute_tolerance and relative_tolerance) for flexible output validation. Official marks remain instructor-reviewed. Updating test cases is blocked after submissions begin.</small>
         </div>
         <div class="field full"><button type="submit" class="btn btn-primary" :disabled="creating">{{creating?'Creating…':'Create assignment'}}</button></div>
       </form>
@@ -553,9 +555,9 @@ async function loadInsights(){loadingInsights.value=true;try{const data=await ap
                 <p v-else-if="!selectedPublicSamples.length" class="muted">No public sample cases were published.</p>
                 <div v-for="(sample,index) in selectedPublicSamples" :key="index" class="sample-case">
                   <strong>Example {{index+1}}</strong>
-                  <div class="sample-columns"><div><label>Input</label><pre class="sample-output">{{sample.input||'(empty input)'}}</pre></div><div><label>Expected output</label><pre class="sample-output">{{sample.expected_output||'(empty output)'}}</pre></div></div>
+                  <div class="sample-columns"><div><label>Input</label><pre class="sample-output">{{sample.input||'(empty input)'}}</pre></div><div><label>Expected output</label><pre class="sample-output">{{sample.expected_output||'(empty output)'}}</pre><details v-if="sample.accepted_outputs?.length"><summary>Other accepted outputs</summary><pre v-for="(output,i) in sample.accepted_outputs" :key="i" class="sample-output">{{output||'(empty output)'}}</pre></details><small v-if="sample.comparison">{{comparisonLabels[sample.comparison]}}<template v-if="sample.comparison==='numeric'"> · absolute {{sample.absolute_tolerance??0.000001}}, relative {{sample.relative_tolerance??0.000001}}</template></small></div></div>
                   <button type="button" class="btn btn-soft btn-sm" :disabled="sampleRunningIndex!==null||!submitForm.submission_text.trim()||languageLoading" @click="runPublicSample(index)">{{sampleRunningIndex===index?'Running…':'Run my code on sample'}}</button>
-                  <template v-if="sampleRunResults[index]"><div class="sample-columns"><div><label>My code output</label><pre class="sample-output">{{sampleRunResults[index].stdout||'(no output)'}}</pre></div><div><label>Result</label><div class="notice" :class="samplePasses(sampleRunResults[index],sample.expected_output)?'notice-success':'notice-error'">{{sampleVerdict(sampleRunResults[index],sample.expected_output)}}</div><pre v-if="sampleRunResults[index].stderr" class="sample-output">{{sampleRunResults[index].stderr}}</pre></div></div></template>
+                  <template v-if="sampleRunResults[index]"><div class="sample-columns"><div><label>My code output</label><pre class="sample-output">{{sampleRunResults[index].stdout||'(no output)'}}</pre></div><div><label>Result</label><div class="notice" :class="samplePasses(sampleRunResults[index],sample)?'notice-success':'notice-error'">{{sampleVerdict(sampleRunResults[index],sample)}}</div><pre v-if="sampleRunResults[index].stderr" class="sample-output">{{sampleRunResults[index].stderr}}</pre></div></div></template>
                 </div>
               </section>
             </aside>
@@ -613,7 +615,7 @@ async function loadInsights(){loadingInsights.value=true;try{const data=await ap
     <SectionCard v-if="isStudent&&myHistoryTitle&&myHistoryAssignmentId" title="Public examples for this coding assignment" subtitle="Only published sample inputs and expected outputs are visible. Open a submission and run its saved code to see actual output.">
       <p v-if="historySampleError" role="alert" class="notice notice-error">{{historySampleError}}</p>
       <p v-else-if="!historyPublicSamples.length" class="muted">No public sample tests are available.</p>
-      <div v-for="(sample,index) in historyPublicSamples" :key="index" class="sample-case"><strong>Sample {{index+1}}</strong><div class="sample-columns"><div><label>Input</label><pre class="sample-output">{{sample.input||'(empty input)'}}</pre></div><div><label>Expected output</label><pre class="sample-output">{{sample.expected_output||'(empty output)'}}</pre></div></div></div>
+      <div v-for="(sample,index) in historyPublicSamples" :key="index" class="sample-case"><strong>Sample {{index+1}}</strong><div class="sample-columns"><div><label>Input</label><pre class="sample-output">{{sample.input||'(empty input)'}}</pre></div><div><label>Expected output</label><pre class="sample-output">{{sample.expected_output||'(empty output)'}}</pre><details v-if="sample.accepted_outputs?.length"><summary>Other accepted outputs</summary><pre v-for="(output,i) in sample.accepted_outputs" :key="i" class="sample-output">{{output||'(empty output)'}}</pre></details><small v-if="sample.comparison">{{comparisonLabels[sample.comparison]}}<template v-if="sample.comparison==='numeric'"> · absolute {{sample.absolute_tolerance??0.000001}}, relative {{sample.relative_tolerance??0.000001}}</template></small></div></div></div>
     </SectionCard>
     <p v-if="reviewLoading" role="status">Loading assignment review…</p><p v-if="reviewError" role="alert" class="notice notice-error">{{reviewError}}</p>
     <SectionCard v-if="isInstructor&&(reviewRows.length||reviewTitle)" :title="`Submissions — ${reviewTitle}`" subtitle="Feedback, rubric scoring and CSV import stay in the course; official marks are not updated by this screen.">
@@ -624,7 +626,7 @@ async function loadInsights(){loadingInsights.value=true;try{const data=await ap
         <div class="field"><label for="phase52-version-scope">Version scope</label><select id="phase52-version-scope" v-model="reviewVersionScope" class="select"><option value="ALL">All saved versions</option><option value="LATEST">Latest version per student</option></select></div>
         <div class="field"><label>Visible submissions</label><p class="help">{{reviewDisplayRows.length}} of {{reviewRows.length}} saved versions · {{reviewLatest.length}} students. Bulk save above applies to all loaded rows, including filtered-out rows.</p></div>
       </div>
-      <DataTable :rows="reviewDisplayRows" :columns="[{key:'student_name',label:'Student'},{key:'submission_version',label:'Version'},{key:'submission_kind',label:'Format'},{key:'auto_marks',label:'Auto marks'},{key:'submission_status',label:'Status'},...(reviewRubric?[{key:'rubric_scores',label:'Rubric grading'}]:reviewPractice?[{key:'practice_marks',label:'Practice points'}]:[]),{key:'feedback',label:'Feedback'}]">
+      <DataTable :rows="reviewDisplayRows" :columns="[{key:'student_name',label:'Student'},{key:'submission_version',label:'Version'},{key:'submission_kind',label:'Format'},{key:'auto_marks',label:'Suggested marks'},{key:'submission_status',label:'Status'},...(reviewRubric?[{key:'rubric_scores',label:'Rubric grading'}]:reviewPractice?[{key:'practice_marks',label:'Practice points'}]:[]),{key:'feedback',label:'Feedback'}]">
         <template #cell-submission_status="{value}"><StatusBadge :value="value"/></template>
         <template #cell-practice_marks="{row}"><div class="field"><label :for="`practice-mark-${row.submission_id}`">Out of {{reviewMax}}</label><input :id="`practice-mark-${row.submission_id}`" v-model="row.practice_marks" type="number" min="0" :max="reviewMax" step="0.01" class="input" placeholder="Not marked"/></div></template>
         <template #cell-rubric_scores="{row}"><div class="rubric-score"><label v-for="criterion in reviewRubric?.criteria||[]" :key="criterion.id">{{criterion.name}} / {{criterion.max_points}}<input v-model.number="row.rubric_draft[criterion.id]" type="number" min="0" :max="criterion.max_points" step="0.01" class="input" /></label><strong v-if="row.rubric_total!=null">Current: {{row.rubric_total}} / {{reviewRubric?.max_points}}</strong></div></template>
@@ -641,9 +643,9 @@ async function loadInsights(){loadingInsights.value=true;try{const data=await ap
         <p v-else-if="!storedPublicSamples.length" class="muted">No public sample tests have been published.</p>
         <div v-for="(sample,index) in storedPublicSamples" :key="index" class="sample-case">
           <strong>Sample {{index+1}}</strong>
-          <div class="sample-columns"><div><label>Sample input</label><pre class="sample-output">{{sample.input||'(empty input)'}}</pre></div><div><label>Expected output</label><pre class="sample-output">{{sample.expected_output||'(empty output)'}}</pre></div></div>
+          <div class="sample-columns"><div><label>Sample input</label><pre class="sample-output">{{sample.input||'(empty input)'}}</pre></div><div><label>Expected output</label><pre class="sample-output">{{sample.expected_output||'(empty output)'}}</pre><details v-if="sample.accepted_outputs?.length"><summary>Other accepted outputs</summary><pre v-for="(output,i) in sample.accepted_outputs" :key="i" class="sample-output">{{output||'(empty output)'}}</pre></details><small v-if="sample.comparison">{{comparisonLabels[sample.comparison]}}<template v-if="sample.comparison==='numeric'"> · absolute {{sample.absolute_tolerance??0.000001}}, relative {{sample.relative_tolerance??0.000001}}</template></small></div></div>
           <button type="button" class="btn btn-soft btn-sm" :disabled="storedSampleRunningIndex!==null" @click="runStoredPublicSample(index)">{{storedSampleRunningIndex===index?'Running…':'Run saved code on sample'}}</button>
-          <div v-if="storedSampleResults[index]" class="sample-columns"><div><label>My submitted code output</label><pre class="sample-output">{{storedSampleResults[index].stdout||'(no output)'}}</pre></div><div><label>Execution result</label><div class="notice" :class="samplePasses(storedSampleResults[index],sample.expected_output)?'notice-success':'notice-error'">{{sampleVerdict(storedSampleResults[index],sample.expected_output)}}</div><pre v-if="storedSampleResults[index].stderr" class="sample-output">{{storedSampleResults[index].stderr}}</pre></div></div>
+          <div v-if="storedSampleResults[index]" class="sample-columns"><div><label>My submitted code output</label><pre class="sample-output">{{storedSampleResults[index].stdout||'(no output)'}}</pre></div><div><label>Execution result</label><div class="notice" :class="samplePasses(storedSampleResults[index],sample)?'notice-success':'notice-error'">{{sampleVerdict(storedSampleResults[index],sample)}}</div><pre v-if="storedSampleResults[index].stderr" class="sample-output">{{storedSampleResults[index].stderr}}</pre></div></div>
         </div>
       </div>
       <button class="btn btn-soft btn-sm" @click="clearStoredContent">Close</button></SectionCard>

@@ -62,3 +62,6 @@ The backend checks the Django configuration and read-only app-account schema bef
 ## 4. Verification
 
 From root: `python scripts/test_install.py`, `python scripts/test_backend.py`. From Frontend (dependencies installed): `node --test ./*.test.mjs src/utils/*.test.mjs`, `node validate_vue.mjs`, `npm run build`. The source checks do not prove Oracle DML or browser workflows. Additional read-only probes in Backend/scripts may require populated fixtures. Historical upgrade-only tests were retired as listed in [REMOVED_LEGACY_TESTS.md](REMOVED_LEGACY_TESTS.md).
+
+## 5. Optional coding judge
+See [Preview 3](PREVIEW_3.md) for the new standard and optional specialized images, fixed-program acceptance checks and private configuration. Existing installations should reuse their schema, not execute the fresh-install SQL.

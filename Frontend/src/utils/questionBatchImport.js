@@ -28,7 +28,7 @@ export function parseQuotedCsv(text) {
   return rows
 }
 
-export function parseQuestionImport(filename, content) {
+export function parseQuestionImport(filename, content, {allowInvalidRows=false}={}) {
   if (typeof content !== 'string' || content.length > 250_000) throw new Error('Question file must be under 250 KB.')
   let questions
   if (/\.json$/i.test(filename)) {
@@ -38,13 +38,19 @@ export function parseQuestionImport(filename, content) {
   } else if (/\.csv$/i.test(filename)) {
     const rows = parseQuotedCsv(content)
     const keys = rows.shift().map(x=>x.trim().toLowerCase())
-    if (keys.join('|') !== MCQ_IMPORT_HEADERS.join('|')) throw new Error(`CSV headers must be: ${MCQ_IMPORT_HEADERS.join(', ')}`)
+    const optionKeys=keys.filter(k=>/^option_[a-l]$/.test(k)).sort()
+    if (new Set(keys).size!==keys.length || !keys.includes('question_text') || !keys.includes('correct_option')) throw new Error('CSV headers need question_text and correct_option; topic and option_a through option_l are optional.')
     questions = rows.map((row, i) => {
+      try {
       if (row.length !== keys.length) throw new Error(`CSV row ${i+2} has an incorrect number of columns.`)
       const entry = Object.fromEntries(keys.map((key, n) => [key, row[n].trim()]))
-      if (!/^[A-D]$/i.test(entry.correct_option)) throw new Error(`CSV row ${i+2}: correct_option must be A, B, C or D.`)
-      return {question_type:'MCQ_SINGLE',question_text:entry.question_text,topic:entry.topic,
-        options:['a','b','c','d'].map(letter=>({text:entry[`option_${letter}`],correct:letter===entry.correct_option.toLowerCase()}))}
+      const answer=entry.correct_option.toUpperCase()
+      if (['TRUE','FALSE','YES','NO'].includes(answer) && !optionKeys.some(k=>entry[k])) return {question_type:'TRUE_FALSE',question_text:entry.question_text,topic:entry.topic||'',true_false_correct:['TRUE','YES'].includes(answer)?'YES':'NO'}
+      const letters=answer.split(/[\s,;|]+/).filter(Boolean)
+      const available=optionKeys.filter(k=>entry[k])
+      if (!letters.length || new Set(letters).size!==letters.length || letters.some(l=>!available.includes('option_'+l.toLowerCase()))) throw new Error(`CSV row ${i+2}: correct_option must identify populated options (A, B or A;C).`)
+      return {question_type:letters.length>1?'MCQ_MULTI':'MCQ_SINGLE',question_text:entry.question_text,topic:entry.topic||'',options:available.map(k=>({text:entry[k],correct:letters.includes(k.slice(-1).toUpperCase())}))}
+      }catch(e){if(!allowInvalidRows)throw e;return {question_text:row[keys.indexOf('question_text')]||'',import_row_error:e.message}}
     })
   } else throw new Error('Use a .csv (MCQ) or .json (MCQ or coding) file.')
   if (questions.length < 1 || questions.length > 50) throw new Error('Import 1–50 questions per file.')

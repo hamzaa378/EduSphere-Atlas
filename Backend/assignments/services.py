@@ -493,7 +493,9 @@ class AssignmentService:
         # Build a minimal allowlist. The public response never includes the
         # complete configuration, hidden values or test weights.
         return {'samples': [
-            {'input': case['input'], 'expected_output': case['expected_output']}
+            {'input': case['input'], 'expected_output': case['expected_output'],
+                 **({'accepted_outputs':case['accepted_outputs']} if case.get('accepted_outputs') else {}),
+                 **({k:case[k] for k in ('comparison','absolute_tolerance','relative_tolerance') if k in case})}
             for case in config['tests'] if case['hidden'] is False
         ]}
 

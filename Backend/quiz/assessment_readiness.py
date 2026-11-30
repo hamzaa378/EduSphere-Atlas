@@ -71,7 +71,7 @@ def evaluate(rows, *, official, attempts_started, draw_count=None, component_max
     supported_mcq=set(counts)=={'MCQ_SINGLE'}
     equal=bool(scores) and not invalid_marks and len(set(scores))==1
     if attempts_started: issues.append('Attempts already started: pool membership and question scoring must not be changed.')
-    if official and (not supported_mcq or not equal):
+    if official and (not set(counts) <= {'MCQ_SINGLE','MCQ_MULTI','TRUE_FALSE'} or not equal):
         issues.append('For equivalent official forms, use validated questions with comparable marks and difficulty.')
     valid_draw=True
     if draw_count is None: draw=len(grouped)

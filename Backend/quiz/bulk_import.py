@@ -31,6 +31,8 @@ def normalize_import(payload):
     for n, item in enumerate(raw, 1):
         if not isinstance(item, dict):
             raise ValidationError(f'Row {n}: question must be an object.')
+        if 'import_row_error' in item:
+            raise ValidationError(f'Row {n}: CSV row could not be parsed; remove or correct it before importing.')
         kind = item.get('question_type', 'MCQ_SINGLE')
         if kind not in ('MCQ_SINGLE', 'MCQ_MULTI', 'TRUE_FALSE', 'CODING'):
             raise ValidationError(f'Row {n}: supported imports are MCQ_SINGLE, MCQ_MULTI, TRUE_FALSE and CODING.')
@@ -78,10 +80,30 @@ def normalize_import(payload):
 
 def run_import(user, payload):
     require_role(user.role, [Roles.INSTRUCTOR, Roles.ADMIN])
-    prepared = normalize_import(payload)
+    if not isinstance(payload, dict):
+        raise ValidationError('Provide a question batch.')
     dry_run = payload.get('dry_run')
     if type(dry_run) is not bool:
         raise ValidationError('dry_run must explicitly be true or false.')
+    errors = []
+    if dry_run:
+        raw = payload.get('questions')
+        if not isinstance(raw,list) or not 1 <= len(raw) <= MAX_IMPORT:
+            raise ValidationError('Import 1–50 questions at a time.')
+        prepared, source_rows, seen = [], [], set()
+        for i,item in enumerate(raw,1):
+            try:
+                q = normalize_import({'questions':[item]})[0]
+                fingerprint = question_fingerprint(q['question_type'],q['question_text'])
+                if fingerprint in seen:
+                    raise ValidationError('Duplicate question within this batch.')
+                seen.add(fingerprint)
+                prepared.append(q); source_rows.append(i)
+            except ValidationError as exc:
+                errors.append({'row':i,'message':str(exc).removeprefix('Row 1: ')})
+    else:
+        prepared = normalize_import(payload)
+        source_rows = list(range(1,len(prepared)+1))
     # Compare against the SAME instructor-authorized question bank shown in the UI.
     # Warnings do not expose questions outside their existing read permissions.
     accessible_bank = QuizService.question_bank(user.role, user.instructor_id, user.user_id)
@@ -91,15 +113,15 @@ def run_import(user, payload):
         text = str(q.get('question_text') or '')
         existing.setdefault(question_fingerprint(kind,text),[]).append(int(q['question_id']))
     duplicates = [{'row':index,'matching_question_ids':existing[question_fingerprint(q['question_type'],q['question_text'])][:10]}
-                  for index,q in enumerate(prepared,1)
+                  for index,q in zip(source_rows,prepared)
                   if question_fingerprint(q['question_type'],q['question_text']) in existing]
-    result = {'count': len(prepared), 'duplicates':duplicates,
+    result = {'count': len(prepared), 'duplicates':duplicates, 'errors':errors,
               'types': {kind: sum(x['question_type'] == kind for x in prepared)
                for kind in ('MCQ_SINGLE', 'MCQ_MULTI', 'TRUE_FALSE', 'CODING')},
               'preview': [{'row': i, 'question_type': q['question_type'], 'question_text': q['question_text'][:180],
                            'topic': q['topic'], 'option_count': len(q.get('options', [])),
                            'coding_test_count': len(q.get('coding_config', {}).get('tests', []))}
-                          for i, q in enumerate(prepared, 1)]}
+                          for i, q in zip(source_rows,prepared)]}
     if dry_run:
         return {**result, 'dry_run': True, 'created_ids': []}
     if duplicates and payload.get('acknowledge_duplicates') is not True:
