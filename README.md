@@ -1,8 +1,8 @@
 # EduSphere Atlas
 
-**An independent full-stack academic management side project.**
+**An independent full-stack learning management system (LMS) side project.**
 
-Atlas is an expanded successor to [EduSphere Web](https://github.com/SA6196/EduSphere_Web), designed as a university-oriented learning and academic administration platform. It is a personal software engineering project, not a course submission or an officially deployed university system.
+Atlas is an expanded successor to [EduSphere Web](https://github.com/SA6196/EduSphere_Web), designed as a university-oriented learning management platform. It is a personal software engineering project, not a course submission or an officially deployed university system.
 
 ## What it includes
 
@@ -35,7 +35,7 @@ docs/            Setup and release scope
 
 ## Release status
 
-**v1.0.0-preview.3 (HF2)** — [behavioral grading and import improvements](docs/PREVIEW_3.md). Project repository: [hamzaa378/EduSphere-Atlas](https://github.com/hamzaa378/EduSphere-Atlas). No database migration is required from preview.1 or preview.2. Preview based on Phase 75 HF1. The 76-table schema was structurally verified on the development database after native recovery; the consolidated *empty-schema installation* is a new distribution and still requires native Oracle execution. Live write workflows, browser acceptance, concurrency, judge isolation, and production deployment are not certified. See [release scope](docs/RELEASE_SCOPE.md), [security](SECURITY.md), and [HF2 verification](docs/PACKAGE_VERIFICATION.md#hf2-github-source-consolidation).
+**Preview 5 consolidated** (application source `v1.0.0-preview.5d`) — [Windows verification and release boundaries](docs/PREVIEW_5_CONSOLIDATED.md). [UI, accessibility and performance consolidation](docs/PREVIEW_5D.md), based on [Preview 5C](docs/PREVIEW_5C.md). Project repository: [hamzaa378/EduSphere-Atlas](https://github.com/hamzaa378/EduSphere-Atlas). No database migration is required from preview.1 or preview.2. Preview based on Phase 75 HF1. The 76-table schema was structurally verified on the development database after native recovery; the consolidated *empty-schema installation* is a new distribution and still requires native Oracle execution. Live write workflows, browser acceptance, concurrency, judge isolation, and production deployment are not certified. See [release scope](docs/RELEASE_SCOPE.md), [security](SECURITY.md), and [HF2 verification](docs/PACKAGE_VERIFICATION.md#hf2-github-source-consolidation).
 
 ## License
 

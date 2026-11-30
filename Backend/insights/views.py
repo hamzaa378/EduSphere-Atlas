@@ -88,3 +88,9 @@ class HistoricalTasksView(InsightView):
         from academic_suite.phase75_repository import enabled as final_enabled
         p=request.query_params
         return Response(historical_tasks(request.user,p.get('days','90'),p.get('kind','ALL'),p.get('progress','ALL'),p.get('offset','0'),extensions_enabled=enabled(),revocations_enabled=final_enabled()))
+
+
+class AssessmentReportView(InsightView):
+    def get(self, request, offering_id):
+        from .preview5c import assessment_report
+        return Response(assessment_report(request.user, offering_id))

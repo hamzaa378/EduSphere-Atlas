@@ -25,7 +25,8 @@ test('CSV export, imported reviews and atomic bulk saving exist',()=>{
   assert.match(api,/bulkFeedback:/)
   assert.match(api,/importFeedbackCsv:/)
   assert.match(assign,/Export review CSV/)
-  assert.match(assign,/Save all feedback \(atomic\)/)
+  assert.match(assign,/changed matching feedback rows/)
+  assert.match(assign,/feedbackChanges\(reviewDisplayRows.value,reviewAssignmentId.value\)/)
   assert.match(flow,/with oracle_transaction\(\):/)
 })
 test('instructor marks do not bypass rubric and no official grade writes from workflow',()=>{

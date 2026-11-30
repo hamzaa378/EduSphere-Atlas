@@ -1,25 +1,29 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { defineAsyncComponent, computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { getAuthEpoch } from '../services/http.js'
+import CourseDeliveryReadiness from '../components/workspace/CourseDeliveryReadiness.vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppShell from '../components/AppShell.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import EmptyState from '../components/EmptyState.vue'
 import LoadingState from '../components/LoadingState.vue'
+import WorkspaceTabLoadError from '../components/workspace/WorkspaceTabLoadError.vue'
+const lazyTab=loader=>defineAsyncComponent({loader,loadingComponent:LoadingState,errorComponent:WorkspaceTabLoadError,delay:150,timeout:30000,onError(error,retry,fail,attempts){if(attempts===1)retry();else fail()}})
 import WorkspaceOverviewTab from '../components/workspace/WorkspaceOverviewTab.vue'
-import WorkspaceInsightsTab from '../components/workspace/WorkspaceInsightsTab.vue'
+const WorkspaceInsightsTab=lazyTab(()=>import('../components/workspace/WorkspaceInsightsTab.vue'))
 import WorkspaceMaterialsTab from '../components/workspace/WorkspaceMaterialsTab.vue'
 import WorkspaceAnnouncementsTab from '../components/workspace/WorkspaceAnnouncementsTab.vue'
-import WorkspaceCommunityTab from '../components/workspace/WorkspaceCommunityTab.vue'
-import WorkspaceLearningPathTab from '../components/workspace/WorkspaceLearningPathTab.vue'
+const WorkspaceCommunityTab=lazyTab(()=>import('../components/workspace/WorkspaceCommunityTab.vue'))
+const WorkspaceLearningPathTab=lazyTab(()=>import('../components/workspace/WorkspaceLearningPathTab.vue'))
 import WorkspaceSessionsTab from '../components/workspace/WorkspaceSessionsTab.vue'
-import WorkspaceAssignmentsTab from '../components/workspace/WorkspaceAssignmentsTab.vue'
-import WorkspaceQuizzesTab from '../components/workspace/WorkspaceQuizzesTab.vue'
+const WorkspaceAssignmentsTab=lazyTab(()=>import('../components/workspace/WorkspaceAssignmentsTab.vue'))
+const WorkspaceQuizzesTab=lazyTab(()=>import('../components/workspace/WorkspaceQuizzesTab.vue'))
 import WorkspaceExamsTab from '../components/workspace/WorkspaceExamsTab.vue'
 import WorkspaceAttendanceTab from '../components/workspace/WorkspaceAttendanceTab.vue'
-import WorkspaceRosterGradingTab from '../components/workspace/WorkspaceRosterGradingTab.vue'
-import WorkspaceSchemeEditorTab from '../components/workspace/WorkspaceSchemeEditorTab.vue'
-import WorkspaceAttendanceReview from '../components/workspace/WorkspaceAttendanceReview.vue'
-import WorkspaceRecordAttendanceTab from '../components/workspace/WorkspaceRecordAttendanceTab.vue'
+const WorkspaceRosterGradingTab=lazyTab(()=>import('../components/workspace/WorkspaceRosterGradingTab.vue'))
+const WorkspaceSchemeEditorTab=lazyTab(()=>import('../components/workspace/WorkspaceSchemeEditorTab.vue'))
+const WorkspaceAttendanceReview=lazyTab(()=>import('../components/workspace/WorkspaceAttendanceReview.vue'))
+const WorkspaceRecordAttendanceTab=lazyTab(()=>import('../components/workspace/WorkspaceRecordAttendanceTab.vue'))
 import { api } from '../services/api.js'
 import { displayLabel } from '../utils/format.js'
 import { auth } from '../stores/auth.js'
@@ -49,7 +53,7 @@ const attendance = ref([])
 const accessLimited = ref(false)
 const error = ref('')
 const loading = ref(true)
-const partialErrors=ref([])
+const partialErrors=ref([]), unavailableSections=ref([])
 const activeTab = ref('overview')
 const loadVersion=ref(0)
 
@@ -96,46 +100,41 @@ const submissionBlockedMessage = computed(() => studentSubmissionAllowed.value ?
 function rows(data) { return Array.isArray(data) ? data : (data?.results || data?.items || []) }
 
 async function load() {
-  const ticket=++loadVersion.value
-  loading.value = true; error.value = ''; accessLimited.value = false; partialErrors.value=[]
+  const ticket=++loadVersion.value, id=offeringId.value, epoch=getAuthEpoch()
+  const current=()=>ticket===loadVersion.value&&id===offeringId.value&&epoch===getAuthEpoch()
+  loading.value=true; error.value=''; accessLimited.value=false; partialErrors.value=[];unavailableSections.value=[]
+  offering.value=null; grading.value=null; materials.value=[]; announcements.value=[]; sessions.value=[]; exams.value=[]; assignments.value=[]; quizzes.value=[]; roster.value=[]; attendance.value=[]
   try {
-    offering.value = await api.academics.offering(offeringId.value)
-    try { grading.value = await api.academics.grading(offeringId.value) }
-    catch (e) {
-      if (e.status === 403 && isStudent.value) { accessLimited.value = true; return }
-      throw e
-    }
-
-    const requests = [
-      ['Materials',api.materials.list(offeringId.value)],
-      ['Announcements',api.announcements.list(offeringId.value)],
-      ['Sessions',api.attendance.sessions(offeringId.value)],
-      ['Exams',api.exams.list(offeringId.value)],
-      ['Assignments',api.assignments.listOffering(offeringId.value)],
-      ['Quizzes',api.quizzes.listOffering(offeringId.value)],
+    const nextOffering=await api.academics.offering(id)
+    if(!current())return
+    let nextGrading
+    try { nextGrading=await api.academics.grading(id) }
+    catch(e){if(!current())return;if(e.status===403&&isStudent.value){accessLimited.value=true;return}throw e}
+    if(!current())return
+    const requests=[
+      ['Materials',api.materials.list(id)],['Announcements',api.announcements.list(id)],
+      ['Sessions',api.attendance.sessions(id)],['Exams',api.exams.list(id)],
+      ['Assignments',api.assignments.listOffering(id)],['Quizzes',api.quizzes.listOffering(id)],
     ]
-    if(isStudent.value) requests.push(['Attendance',api.attendance.myOffering(offeringId.value)])
-    if(isInstructor.value||isAdmin.value) requests.push(['Roster',api.academics.roster(offeringId.value)])
+    if(isStudent.value)requests.push(['Attendance',api.attendance.myOffering(id)])
+    if(isInstructor.value||isAdmin.value)requests.push(['Roster',api.academics.roster(id)])
     const result=await Promise.allSettled(requests.map(([,promise])=>promise))
-    if(ticket!==loadVersion.value) return
+    if(!current())return
     const resolved={}
-    result.forEach((item,i)=>{
-      const label=requests[i][0]
-      if(item.status==='fulfilled') resolved[label]=item.value
-      else partialErrors.value.push(`${label}: ${item.reason?.message||'Unable to load'}`)
-    })
+    result.forEach((item,i)=>{const label=requests[i][0];if(item.status==='fulfilled')resolved[label]=item.value;else {unavailableSections.value.push(label);partialErrors.value.push(`${label}: ${item.reason?.message||'Unable to load'}`)}})
+    offering.value=nextOffering;grading.value=nextGrading
     materials.value=rows(resolved.Materials);announcements.value=rows(resolved.Announcements)
     sessions.value=rows(resolved.Sessions);exams.value=rows(resolved.Exams)
     assignments.value=rows(resolved.Assignments);quizzes.value=rows(resolved.Quizzes)
-    attendance.value=rows(resolved.Attendance)
-    roster.value=resolved.Roster?.students||[]
-    rememberCourse(auth.state.user?.username, offering.value)
-  } catch (e) { error.value = e.message } finally { loading.value = false }
+    attendance.value=rows(resolved.Attendance);roster.value=resolved.Roster?.students||[]
+    rememberCourse(auth.state.user?.username,offering.value)
+  }catch(e){if(current())error.value=e.message}finally{if(current())loading.value=false}
 }
-
-onMounted(()=>{setTab(String(route.query.tab||'overview'));load()})
-watch(offeringId, () => { activeTab.value='overview'; load() })
-watch(()=>route.query.tab, tab=>{if(tabs.value.some(t=>t[0]===tab)) activeTab.value=tab})
+function syncTab(){const tab=String(route.query.tab||'overview');activeTab.value=tabs.value.some(t=>t[0]===tab)?tab:'overview'}
+onMounted(()=>{syncTab();load()})
+watch([offeringId,()=>auth.state.user],()=>{syncTab();load()},{flush:'sync'})
+onUnmounted(()=>{loadVersion.value++})
+watch(()=>route.query.tab,syncTab)
 </script>
 
 <template>
@@ -147,13 +146,15 @@ watch(()=>route.query.tab, tab=>{if(tabs.value.some(t=>t[0]===tab)) activeTab.va
       <EmptyState title="Enrollment required" message="You can view the catalog entry, but class workspace data is available only after enrollment."><RouterLink class="btn btn-primary" to="/catalog">Back to catalog</RouterLink></EmptyState>
     </div>
     <template v-else-if="grading && offering">
-      <StudioCourseControlCenter :offering="offering" :assignments="assignments" :quizzes="quizzes" :materials="materials" :announcements="announcements" :is-student="isStudent" :is-instructor="isInstructor" @navigate="setTab" />
+      <StudioCourseControlCenter :offering="offering" :assignments="assignments" :quizzes="quizzes" :materials="materials" :announcements="announcements" :unavailable-sections="unavailableSections" :is-student="isStudent" :is-instructor="isInstructor" @navigate="setTab" />
       <div v-if="partialErrors.length" class="atlas-retry-banner" role="status"><div><strong>Some course sections couldn't load.</strong><p>{{partialErrors.join(' · ')}}</p></div><button class="btn btn-soft btn-sm" type="button" @click="load">Retry loading</button></div>
       <div class="atlas-tabs-header"><div><span class="atlas-overline">NAVIGATE THE CLASS</span><h2>Course workspace</h2></div><span class="atlas-tab-count">{{tabs.length}} sections</span></div>
-      <div class="tabs atlas-workspace-tabs" role="tablist" aria-label="Course sections"><button v-for="(tab,index) in tabs" :key="tab[0]" :id="`atlas-tab-${tab[0]}`" type="button" role="tab" :aria-selected="activeTab===tab[0]" :tabindex="activeTab===tab[0]?0:-1" :class="['tab',{active:activeTab===tab[0]}]" @keydown="tabKeydown($event,index)" @click="setTab(tab[0])"><span class="atlas-tab-icon" aria-hidden="true">{{tab[2]}}</span>{{tab[1]}}</button></div>
+      <div class="tabs atlas-workspace-tabs" role="tablist" aria-label="Course sections"><button v-for="(tab,index) in tabs" :key="tab[0]" :id="`atlas-tab-${tab[0]}`" type="button" role="tab" :aria-selected="activeTab===tab[0]" aria-controls="atlas-course-panel" :tabindex="activeTab===tab[0]?0:-1" :class="['tab',{active:activeTab===tab[0]}]" @keydown="tabKeydown($event,index)" @click="setTab(tab[0])"><span class="atlas-tab-icon" aria-hidden="true">{{tab[2]}}</span>{{tab[1]}}</button></div>
 
+      <div id="atlas-course-panel" role="tabpanel" :aria-labelledby="`atlas-tab-${activeTab}`" tabindex="0" class="atlas-course-panel">
       <template v-if="activeTab==='overview'">
         <WorkspaceOverviewTab :offering="offering" :grading="grading" :components="components" />
+        <CourseDeliveryReadiness v-if="isInstructor||isAdmin" :offering-id="offeringId" />
         <StudioTopicProgress v-if="isStudent" :offering-id="offeringId" />
         <StudioCourseNotes :offering-id="offeringId" :course-name="offering.course_name" />
       </template>
@@ -171,6 +172,7 @@ watch(()=>route.query.tab, tab=>{if(tabs.value.some(t=>t[0]===tab)) activeTab.va
       <WorkspaceRosterGradingTab v-else-if="activeTab==='roster'" :components="components" :roster="roster" :assignments="assignments" @refresh="load" />
       <WorkspaceAttendanceReview v-else-if="activeTab==='attendance-review' && (isInstructor||isAdmin)" :offering-id="offeringId" />
       <WorkspaceRecordAttendanceTab v-else-if="activeTab==='record-attendance'" :sessions="sessions" :roster="roster" :can-record="creationAllowed" :blocked-message="lifecycleBlockedMessage" @refresh="load" />
+      </div>
     </template>
   </AppShell>
 </template>

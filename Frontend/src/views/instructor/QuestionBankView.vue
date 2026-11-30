@@ -1,5 +1,9 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import QuizAuthoringLayout from '../../components/workspace/QuizAuthoringLayout.vue'
+import { encodeProject } from '../../utils/projectBundle.js'
+import { normalizeCaseBatch, parseCaseBatch, caseBatchSummary, codingDraftSignature } from '../../utils/codingCaseBatch.js'
+import { buildAttachmentPlan } from '../../utils/quizAuthoringPlan.js'
 import StagedQuestionEditor from '../../components/StagedQuestionEditor.vue'
 import CodingComparisonFields from '../../components/CodingComparisonFields.vue'
 import AppShell from '../../components/AppShell.vue'
@@ -264,13 +268,36 @@ async function saveTopic(){
 
 const keywordForm = reactive({ keyword_order:1, keyword_text:'' })
 const codingForm = reactive({languages:['python','c','cpp'],tests:[{input:'',expected_output:'',weight:1,hidden:true}]})
-const reference = reactive({language:'python',code:'',busy:false,result:null})
+const reference = reactive({language:'python',code:'',filesText:'{}',busy:false,result:null})
+const codingSaving=ref(false),caseJson=ref(''),caseImportError=ref('')
+const draftSignature=computed(()=>codingDraftSignature(codingForm.languages,codingForm.tests))
+const savedSignature=computed(()=>detail.value?.coding_config ? codingDraftSignature(detail.value.coding_config.languages,detail.value.coding_config.tests) : null)
+const codingDirty=computed(()=>!draftSignature.value||draftSignature.value!==savedSignature.value)
+const caseValidation=computed(()=>{try{return {summary:caseBatchSummary(codingForm.tests),error:''}}catch(e){return {summary:null,error:e.message}}})
+const caseSummary=computed(()=>caseValidation.value.summary)
+let referenceRevision=0
+watch([draftSignature,()=>reference.language,()=>reference.code,()=>reference.filesText,()=>detail.value?.question?.question_id],()=>{referenceRevision++;reference.result=null},{flush:'sync'})
+function importCases(){
+  if(codingSaving.value)return
+  caseImportError.value=''
+  try{const next=parseCaseBatch(caseJson.value);if(!window.confirm(`Replace the local draft with ${next.length} test cases? Nothing is saved until you save the auto-grader.`))return;codingForm.tests=next;caseJson.value='';toast.success('Test cases imported into the local draft.')}
+  catch(e){caseImportError.value=e.message}
+}
+function copyCasesToEditor(){
+  if(codingSaving.value)return
+  try{caseJson.value=JSON.stringify(normalizeCaseBatch(codingForm.tests),null,2);caseImportError.value=''}catch(e){caseImportError.value=e.message}
+}
+function duplicateCase(index){if(!codingSaving.value&&codingForm.tests.length<20){const next=JSON.parse(JSON.stringify(codingForm.tests[index]));codingForm.tests.splice(index+1,0,next)}}
+function moveCase(index,offset){const target=index+offset;if(codingSaving.value||target<0||target>=codingForm.tests.length)return;const next=[...codingForm.tests];[next[index],next[target]]=[next[target],next[index]];codingForm.tests=next}
 async function validateReference(){
-  if(!detail.value?.question?.question_id||!reference.code.trim()||reference.busy)return
+  if(!detail.value?.question?.question_id||!reference.code.trim()||reference.busy||codingDirty.value||codingSaving.value)return
+  const id=detail.value.question.question_id, ticket=detailGeneration,epoch=getAuthEpoch(),revision=referenceRevision
+  const current=()=>ticket===detailGeneration&&epoch===getAuthEpoch()&&revision===referenceRevision
+  let source
+  try{source=encodeProject(reference.language,reference.code,reference.filesText)}catch(e){toast.error(e.message);return}
   reference.busy=true;reference.result=null
-  try{reference.result=await api.quizzes.preflightCodingQuestion(detail.value.question.question_id,
-    {language:reference.language,code:reference.code})}
-  catch(e){toast.error(e.message)}finally{reference.busy=false}
+  try{const result=await api.quizzes.preflightCodingQuestion(id,{language:reference.language,code:source});if(current())reference.result=result}
+  catch(e){if(current())toast.error(e.message)}finally{reference.busy=false}
 }
 
 const caseGenerator=reactive({kind:'sum',seed:42,count:5})
@@ -286,13 +313,18 @@ const codingLanguages = ref([{value:'python',label:'Python 3'},{value:'c',label:
 function addCodingTest(){if(codingForm.tests.length<20)codingForm.tests.push({input:'',expected_output:'',weight:1,hidden:true})}
 function removeCodingTest(index){if(codingForm.tests.length>1)codingForm.tests.splice(index,1)}
 async function saveCoding(){
-  if(!detail.value?.question?.question_id)return
+  if(!detail.value?.question?.question_id||codingSaving.value||reference.busy)return
+  const id=detail.value.question.question_id,ticket=detailGeneration,epoch=getAuthEpoch()
+  const current=()=>ticket===detailGeneration&&epoch===getAuthEpoch()
+  codingSaving.value=true;reference.result=null
   try{
-    await api.quizzes.codingConfig(detail.value.question.question_id,{languages:[...codingForm.languages],tests:codingForm.tests.map(t=>({...t,weight:Number(t.weight)}))})
-    toast.success('Programming languages and grading cases saved.')
-    await showQuestion(detail.value.question.question_id)
-  }catch(e){toast.error(e.message)}
+    if(!codingForm.languages.length)throw new Error('Select at least one programming language.')
+    const tests=normalizeCaseBatch(codingForm.tests)
+    await api.quizzes.codingConfig(id,{languages:[...codingForm.languages],tests})
+    if(current()){toast.success('Programming languages and grading cases saved.');await showQuestion(id)}
+  }catch(e){if(current())toast.error(e.message)}finally{codingSaving.value=false}
 }
+
 const questionSearch = ref('')
 const reviewOnly=ref(false)
 const reviewSummary=computed(()=>bankReviewSummary(questions.value))
@@ -301,20 +333,24 @@ const questionTypeFilter = ref('ALL')
 // Phase 14: local batch planner. Only instructor-authorized API calls can write.
 const topicFilter=ref('ALL')
 const availableTopics=computed(()=>[...new Set(questions.value.map(q=>String(q.topic_tag||'').trim()).filter(Boolean))].sort())
+const showAuthoringLayout=ref(false), individualBatchMarks=ref(false), batchOverrides=ref({})
 const batchIds=ref([]),batchBusy=ref(false),batchMarks=ref(1),batchStart=ref(1),batchProgress=ref('')
+watch(batchIds,ids=>{batchOverrides.value=Object.fromEntries(Object.entries(batchOverrides.value).filter(([id])=>ids.includes(id)))},{flush:'sync'})
 function toggleBatch(q){
   const id=String(q.question_id)
   batchIds.value=batchIds.value.includes(id)?batchIds.value.filter(x=>x!==id):batchIds.value.length<50?[...batchIds.value,id]:batchIds.value
   if(batchIds.value.length===50)batchProgress.value='Batch limit: 50 questions per operation.'
 }
 const batchQuestions=computed(()=>batchIds.value.map(id=>questions.value.find(q=>String(q.question_id)===id)).filter(Boolean))
+const plannedBatch=computed(()=>{try{return buildAttachmentPlan(batchQuestions.value.map(q=>q.question_id),batchStart.value,batchMarks.value,individualBatchMarks.value,batchOverrides.value)}catch{return null}})
 async function attachBatch(){
   if(batchBusy.value||!selectedQuiz.value||batchQuestions.value.length<1)return
-  const order=Number(batchStart.value),marks=Number(batchMarks.value)
-  if(!Number.isSafeInteger(order)||order<1||!Number.isFinite(marks)||marks<=0||marks>1000){toast.error('Enter a valid starting order and positive marks.');return}
+  const plan=plannedBatch.value
+  if(!plan){toast.error('Enter a valid starting order and marks (up to two decimals).');return}
+  const order=plan.payload.start_order, signature=JSON.stringify(plan.payload)
   const batch=[...batchQuestions.value],quizId=Number(selectedQuiz.value.quiz_id),epoch=getAuthEpoch(),ticket=bankGeneration
-  const current=()=>epoch===getAuthEpoch()&&ticket===bankGeneration&&Number(selectedQuiz.value?.quiz_id)===quizId&&batch.map(q=>String(q.question_id)).join(',')===batchIds.value.join(',')
-  if(!window.confirm(`Attach ${batch.length} questions to ${selectedQuiz.value.quiz_title} starting at order ${order}? The whole batch commits or rolls back together. Existing attempts remain protected.`))return
+  const current=()=>epoch===getAuthEpoch()&&ticket===bankGeneration&&Number(selectedQuiz.value?.quiz_id)===quizId&&batch.map(q=>String(q.question_id)).join(',')===batchIds.value.join(',')&&JSON.stringify(plannedBatch.value?.payload)===signature
+  if(!window.confirm(`Attach ${batch.length} questions to ${selectedQuiz.value.quiz_title} starting at order ${order}, totaling ${plan.total} marks? The whole batch commits or rolls back together. Existing attempts remain protected.`))return
   batchBusy.value=true;batchProgress.value='Checking readiness…'
   try{
     for(const q of batch){
@@ -324,12 +360,12 @@ async function attachBatch(){
     }
     batchProgress.value='Attaching as one database transaction…'
     if(!current())throw new Error('Quiz or bank selection changed; review the queue again.')
-    const result=await api.quizzes.attachQuestionBatch(quizId,{
-      question_ids:batch.map(q=>Number(q.question_id)), start_order:order,question_marks:marks})
+    const result=await api.quizzes.attachQuestionBatch(quizId,plan.payload)
     if(!current())return
     batchIds.value=[]
     batchProgress.value=`Attached ${result.attached_count} questions successfully.`
     batchStart.value=result.next_order
+    assessmentAudit.value=null;showAuthoringLayout.value=false
     toast.success(batchProgress.value)
   }catch(e){batchProgress.value=e.message;toast.error(e.message)}finally{batchBusy.value=false}
 }
@@ -383,7 +419,7 @@ async function showQuestion(id){clearQuestionDetail();const ticket=detailGenerat
   choiceEnabled.value=['MCQ_SINGLE','MCQ_MULTI','TRUE_FALSE'].includes(detail.value.question?.question_type)&&!!detail.value.variant_config
   if(variantEnabled.value)Object.assign(variantDraft,detail.value.variant_config)
   if(choiceEnabled.value)Object.assign(choiceDraft,detail.value.variant_config)
-  reference.result=null;reference.code='';attachForm.question_id=id;if(detail.value?.question?.question_type==='CODING'){const c=detail.value.coding_config;codingForm.languages=c?.languages?.slice()||['python','c','cpp'];codingForm.tests=c?.tests?.map(t=>({...t}))||[{input:'',expected_output:'',weight:1,hidden:true}];reference.language=c?.languages?.[0]||'python'}}catch(e){if(current())toast.error(e.message)}}
+  reference.result=null;reference.code='';reference.filesText='{}';caseJson.value='';caseImportError.value='';attachForm.question_id=id;if(detail.value?.question?.question_type==='CODING'){const c=detail.value.coding_config;codingForm.languages=c?.languages?.slice()||['python','c','cpp'];codingForm.tests=c?.tests?.map(t=>({...t}))||[{input:'',expected_output:'',weight:1,hidden:true}];reference.language=c?.languages?.[0]||'python'}}catch(e){if(current())toast.error(e.message)}}
 async function createQuestion(){
   if(pending.create)return
   let payload={...createForm}
@@ -410,6 +446,22 @@ async function createQuestion(){
     questions.value=rows(await api.quizzes.questions(selectedBankQuery()))
     await showQuestion(created.question_id)
   }catch(e){toast.error(e.message)}finally{pending.create=false}
+}
+const duplicateText=ref(''),duplicateOpen=ref(false)
+watch(()=>detail.value?.question?.question_id,()=>{duplicateOpen.value=false;duplicateText.value=''})
+function openDuplicate(){duplicateText.value=detail.value?.question?.question_text||'';duplicateOpen.value=true}
+async function duplicateStatic(){
+  if(!detail.value?.question||pending.clone||!duplicateText.value.trim())return
+  const source=detail.value.question.question_id,epoch=getAuthEpoch(),ticket=bankGeneration
+  if(!window.confirm('Create an independent question with copied grading settings? Review all answers before attaching.'))return
+  pending.clone=true
+  try{
+    const result=await api.quizzes.duplicateStaticQuestion(source,duplicateText.value)
+    if(epoch!==getAuthEpoch()||ticket!==bankGeneration||source!==detail.value?.question?.question_id)return
+    duplicateOpen.value=false;toast.success(`Created question #${result.question_id}. Review the copied answer configuration.`)
+    bankScope.value='teacher';bankScopeValue.value='';const reload=refreshBank(),nextTicket=bankGeneration;await reload
+    if(epoch===getAuthEpoch()&&bankGeneration===nextTicket&&bankScope.value==='teacher'&&!detail.value)await showQuestion(result.question_id)
+  }catch(e){if(epoch===getAuthEpoch())toast.error(e.message)}finally{pending.clone=false}
 }
 async function cloneCoding() {
   if(detail.value?.question?.question_type!=='CODING'||pending.clone)return
@@ -494,7 +546,7 @@ async function inspectAssessment(){
 }
 
 
-watch(()=>attachForm.quiz_id,()=>{assessmentGeneration++;assessmentAudit.value=null;assessmentAuditError.value='';assessmentAuditBusy.value=false;publicationChecked.value=[];officialPreview.value=null;officialReviewed.value=false},{flush:'sync'})
+watch(()=>attachForm.quiz_id,()=>{showAuthoringLayout.value=false;assessmentGeneration++;assessmentAudit.value=null;assessmentAuditError.value='';assessmentAuditBusy.value=false;publicationChecked.value=[];officialPreview.value=null;officialReviewed.value=false},{flush:'sync'})
 watch(()=>[auth.state.user?.username,auth.state.user?.role],()=>{clearImport();lastImported.value=[];bankGeneration++;quizChoicesGeneration++;assessmentGeneration++;officialGeneration++;clearQuestionDetail();questions.value=[];quizzes.value=[];availableOfferings.value=[];batchIds.value=[];bulkTagIds.value=[];bulkTagPreview.value=null;loading.value=false;bankBusy.value=false;attachForm.quiz_id='';assessmentAudit.value=null;assessmentAuditBusy.value=false;officialPreview.value=null;officialReviewed.value=false;officialBusy.value=false})
 onUnmounted(()=>{bankGeneration++;detailGeneration++;readinessGeneration++;quizChoicesGeneration++;assessmentGeneration++;officialGeneration++})
 onMounted(() => {
@@ -632,12 +684,17 @@ onMounted(() => {
           <p class="help">Queue any authorized ready question type for standard quizzes. Existing randomized practice pools still require single-choice questions. Attach all selected questions in one transaction.</p>
           <p v-if="batchQuestions.length" class="help">Queued IDs: {{batchQuestions.map(q=>q.question_id).join(', ')}}</p>
           <div class="form-grid form-grid-3">
-            <div class="field"><label>Starting question order</label><input v-model.number="batchStart" type="number" min="1" step="1" class="input"/></div>
-            <div class="field"><label>Marks per question</label><input v-model.number="batchMarks" type="number" min="0.1" max="1000" step="0.1" class="input"/></div>
+            <div class="field"><label>Starting question order</label><input v-model.number="batchStart" type="number" min="1" max="99999" step="1" class="input" :disabled="batchBusy"/></div>
+            <div class="field"><label>Default marks per question</label><input v-model.number="batchMarks" type="number" min="0.01" max="1000" step="0.01" class="input" :disabled="batchBusy"/></div>
             <div class="field" style="justify-content:end"><label>Target quiz</label><strong>{{selectedQuiz?.quiz_title||'Select a quiz above'}}</strong></div>
           </div>
+          <label class="field"><span><input type="checkbox" v-model="individualBatchMarks" :disabled="batchBusy"/> Set individual question marks</span></label>
+          <div v-if="individualBatchMarks" class="table-wrap"><table class="data-table"><thead><tr><th>Question</th><th>Marks</th></tr></thead><tbody><tr v-for="q in batchQuestions" :key="q.question_id"><td>#{{q.question_id}} · {{q.question_text}}</td><td><input type="number" min="0.01" max="1000" step="0.01" class="input" :aria-label="`Marks for question ${q.question_id}`" :value="batchOverrides[String(q.question_id)]??batchMarks" :disabled="batchBusy" @input="batchOverrides[String(q.question_id)]=$event.target.value"/></td></tr></tbody></table></div>
+          <p class="help">Batch raw maximum: {{plannedBatch?.total??'Enter valid marks'}}</p>
+          <button v-if="selectedQuiz" class="btn btn-secondary" type="button" @click="showAuthoringLayout=!showAuthoringLayout">{{showAuthoringLayout?'Close':'Preview'}} attached assessment layout</button>
+          <QuizAuthoringLayout v-if="showAuthoringLayout&&selectedQuiz" :key="selectedQuiz.quiz_id" :quiz-id="selectedQuiz.quiz_id"/>
           <p v-if="batchProgress" role="status" class="help">{{batchProgress}}</p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" type="button" :disabled="batchBusy||!selectedQuiz||!batchQuestions.length" @click="attachBatch">{{batchBusy?'Processing…':'Validate and attach queued questions'}}</button><button type="button" class="btn btn-secondary" :disabled="batchBusy||!batchIds.length" @click="batchIds=[];batchProgress=''">Clear queue</button></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" type="button" :disabled="batchBusy||!selectedQuiz||!plannedBatch" @click="attachBatch">{{batchBusy?'Processing…':'Validate and attach queued questions'}}</button><button type="button" class="btn btn-secondary" :disabled="batchBusy||!batchIds.length" @click="batchIds=[];batchProgress=''">Clear queue</button></div>
         </div>
       </SectionCard>
       <SectionCard v-if="detail" title="Question details" subtitle="Correct-answer metadata is visible only in authoring views."><div class="notice notice-info" style="margin-bottom:16px"><strong>{{detail.question?.question_text}}</strong><br/>Question type: {{ displayLabel(detail.question?.question_type) }}<p v-if="reviewQuestion(detail.question).length" class="help">Authoring suggestions: {{reviewQuestion(detail.question).join('; ')}}</p></div><DataTable v-if="detail.options?.length" :rows="detail.options||[]" :columns="[{key:'option_order',label:'Order'},{key:'option_text',label:'Option'},{key:'is_correct',label:'Correct'}]"><template #cell-is_correct="{value}"><StatusBadge :value="value" /></template></DataTable><form v-if="!['FILL_BLANK','CODING'].includes(detail.question?.question_type)" class="form-grid form-grid-3" style="margin-top:18px" @submit.prevent="createOption"><div class="field"><label>Option text</label><input v-model="optionForm.option_text" class="input" required /></div><div class="field"><label>Correct?</label><select v-model="optionForm.is_correct" class="select"><option value="Y">Yes</option><option value="N">No</option></select></div><div class="field"><label>Order</label><input v-model="optionForm.option_order" type="number" min="1" class="input" required /></div><template v-if="detail.question?.question_type==='MATCHING'"><div class="field"><label>Side</label><select v-model="optionForm.match_side" class="select"><option value="L">Left</option><option value="R">Right</option></select></div><div class="field"><label>Match key</label><input v-model="optionForm.match_key" class="input" placeholder="A, B, C…" /></div></template><div class="field full"><button class="btn btn-primary" type="submit" :disabled="pending.option">{{pending.option?'Adding…':'Add option'}}</button></div></form></SectionCard>
@@ -651,6 +708,10 @@ onMounted(() => {
       </SectionCard>
       <SectionCard v-if="detail" title="Academic topic tag" subtitle="Used by course topic analytics. A question can have one topic; changes are locked after attempts begin." style="margin-top:18px">
         <form class="toolbar" @submit.prevent="saveTopic"><label for="question-topic">Topic</label><input id="question-topic" v-model="topicDraft" maxlength="80" class="input" placeholder="e.g. Loops, Arrays, Probability"/><button type="submit" class="btn btn-soft">Save topic</button></form>
+      </SectionCard>
+      <SectionCard v-if="detail?.question && detail.question.question_type!=='CODING' && !detail.variant_config" title="Reuse static question" subtitle="Copy the answer settings and topic into an independent new question. No quiz links, grades or attempts are copied.">
+        <button v-if="!duplicateOpen" class="btn btn-secondary" type="button" :disabled="pending.clone" @click="openDuplicate">Duplicate question</button>
+        <form v-else class="form-grid" @submit.prevent="duplicateStatic"><label class="field">Question text for new copy<textarea v-model="duplicateText" class="input" rows="5" maxlength="11500" required :disabled="pending.clone"/></label><p class="help">Changing wording may invalidate the copied answer key. Check it before using the new question.</p><div class="toolbar"><button class="btn btn-primary" type="submit" :disabled="pending.clone||!duplicateText.trim()">Create independent copy</button><button class="btn btn-secondary" type="button" :disabled="pending.clone" @click="duplicateOpen=false">Cancel</button></div></form>
       </SectionCard>
       <div v-if="detail?.question?.question_type==='CODING'" class="toolbar" style="margin-top:1rem;margin-bottom:.6rem"><button type="button" class="btn btn-soft" :disabled="pending.clone" @click="cloneCoding">{{pending.clone?'Duplicating…':'Duplicate reusable coding problem'}}</button><span class="help">Creates an independent question and test configuration; the original stays unchanged.</span></div>
       <SectionCard v-if="detail?.question?.question_type==='CODING'" title="Coding problem version history" subtitle="Append new revisions rather than modifying a problem already used in quizzes." style="margin-top:18px">
@@ -669,6 +730,7 @@ onMounted(() => {
       </SectionCard>
       <SectionCard v-if="detail?.question?.question_type==='CODING'" title="Coding auto-grader" subtitle="Select languages and define input/output test cases. Hidden cases are never shown to students." style="margin-top:18px">
         <form class="form-grid" @submit.prevent="saveCoding">
+          <fieldset class="field full" :disabled="codingSaving" style="border:0;padding:0;margin:0;min-width:0">
           <div class="field full"><label>Allowed languages</label><div style="display:flex;gap:20px;flex-wrap:wrap">
             <label v-for="lang in codingLanguages" :key="lang.value"><input v-model="codingForm.languages" type="checkbox" :value="lang.value" /> {{lang.label}}</label>
           </div></div>
@@ -678,14 +740,28 @@ onMounted(() => {
             <button class="btn btn-soft" type="button" @click="generateCases">Generate and preview</button>
             <small>Creates a visible first example and hidden additional cases. Inspect the expected outputs before saving. No compiler runs during generation.</small>
           </fieldset>
+          <fieldset class="field full" style="border:1px solid var(--line,#ccc);border-radius:10px;padding:12px">
+            <legend>Batch test-case authoring (JSON)</legend>
+            <p class="help">Paste a JSON array with input, expected_output, weight, hidden and optional comparison fields. Includes hidden cases: keep this draft private. Imported cases are local until saved.</p>
+            <textarea v-model="caseJson" class="textarea code-box" rows="6" maxlength="256000" aria-label="Test-case JSON draft" spellcheck="false"/>
+            <div class="toolbar"><button type="button" class="btn btn-soft" @click="copyCasesToEditor">Load current cases into JSON editor</button><button type="button" class="btn btn-secondary" @click="importCases" :disabled="!caseJson.trim()">Validate and replace draft</button></div>
+            <p v-if="caseImportError" class="help" role="alert">{{caseImportError}}</p>
+          </fieldset>
+          <p v-if="caseValidation.error" class="help" role="alert">{{caseValidation.error}}</p>
+          <div v-if="caseSummary" class="field full notice" role="status">
+            {{caseSummary.count}} cases · {{caseSummary.publicCount}} public / {{caseSummary.hiddenCount}} hidden · {{caseSummary.totalWeight}} total weight ({{caseSummary.publicWeight}} public, {{caseSummary.hiddenWeight}} hidden).
+            <p v-if="caseSummary.repeated.length" class="help">Repeated input at case(s) {{caseSummary.repeated.join(', ')}}. Review whether weighting the same input more than once is intentional.</p>
+            <p v-if="!caseSummary.publicCount" class="help">No public examples configured.</p>
+          </div>
           <div v-for="(test,index) in codingForm.tests" :key="index" class="field full" style="border:1px solid var(--line,#ccc);padding:12px;border-radius:8px">
             <strong>Test case {{index+1}}</strong><div class="form-grid form-grid-3">
               <div class="field"><label>Standard input</label><textarea v-model="test.input" class="textarea" rows="3" /></div>
               <div class="field"><label>Expected stdout (blank = no output)</label><textarea v-model="test.expected_output" class="textarea" rows="3" /><CodingComparisonFields :test="test"/><label>Other accepted outputs (one per line)</label><textarea class="textarea" :value="(test.accepted_outputs||[]).join('\n')" @change="test.accepted_outputs=$event.target.value.split('\n').filter(x=>x.length)" rows="2"/></div>
               <div class="field"><label>Weight</label><input v-model.number="test.weight" type="number" min="1" max="100" class="input" /><small>{{weightShare(codingForm.tests,test.weight)}}% of suggested marks</small><label><input v-model="test.hidden" type="checkbox" /> Hidden test</label></div>
-            </div><button type="button" class="btn btn-soft btn-sm" :disabled="codingForm.tests.length<=1" @click="removeCodingTest(index)">Remove case</button>
+            </div><button type="button" class="btn btn-soft btn-sm" :disabled="codingForm.tests.length<=1" @click="removeCodingTest(index)">Remove case</button> <button type="button" class="btn btn-soft btn-sm" :disabled="codingForm.tests.length>=20" @click="duplicateCase(index)">Duplicate</button> <button type="button" class="btn btn-soft btn-sm" :disabled="index===0" @click="moveCase(index,-1)">Move up</button> <button type="button" class="btn btn-soft btn-sm" :disabled="index===codingForm.tests.length-1" @click="moveCase(index,1)">Move down</button>
           </div>
-          <div style="display:flex;gap:8px"><button type="button" class="btn btn-soft" :disabled="codingForm.tests.length>=20" @click="addCodingTest">Add test case</button><button class="btn btn-primary" type="submit">Save auto-grader</button></div>
+          <div style="display:flex;gap:8px"><button type="button" class="btn btn-soft" :disabled="codingForm.tests.length>=20" @click="addCodingTest">Add test case</button><button class="btn btn-primary" type="submit" :disabled="codingSaving||reference.busy||!caseSummary||!codingForm.languages.length">{{codingSaving?'Saving…':'Save auto-grader'}}</button></div>
+          </fieldset>
         </form>
         <div class="field full" style="margin-top:1rem;border-top:1px solid var(--line,#ccc);padding-top:1rem">
           <strong>Verify saved grading tests with reference code</strong>
@@ -694,8 +770,16 @@ onMounted(() => {
           <select v-model="reference.language" class="select"><option v-for="language in (detail.coding_config?.languages||[])" :key="language" :value="language">{{language}}</option></select>
           <label>Reference program</label>
           <textarea v-model="reference.code" class="textarea code-box" rows="10" maxlength="40000" spellcheck="false" />
-          <div class="toolbar"><button type="button" class="btn btn-secondary" :disabled="reference.busy||!reference.code.trim()||!detail.coding_config" @click="validateReference">{{reference.busy?'Checking…':'Validate reference against all tests'}}</button></div>
+          <label>Optional helper files (JSON object: filename to source)</label>
+          <textarea v-model="reference.filesText" class="textarea code-box" rows="4" maxlength="40000" spellcheck="false"/>
+          <p class="help">Up to five language-compatible flat filenames, 12 KB per helper, 40 KB for the complete encoded project. No paths or custom execution commands.</p>
+          <div class="toolbar"><button type="button" class="btn btn-secondary" :disabled="reference.busy||codingSaving||codingDirty||!reference.code.trim()||!detail.coding_config" @click="validateReference">{{reference.busy?'Checking…':'Validate reference against all tests'}}</button></div>
           <div v-if="reference.result" class="notice" :class="reference.result.all_passed?'notice-success':'notice-error'" role="status"><strong>{{reference.result.all_passed?'All saved cases passed':'Some saved cases failed'}}</strong> · {{reference.result.weighted_percent}}% · {{reference.result.summary}}</div>
+          <p v-if="codingDirty" class="help">Save the changed test configuration before checking a reference.</p>
+          <div v-if="reference.result?.diagnostics_available" class="table-wrap">
+            <table class="table"><caption>Saved test diagnostics — instructor only</caption><thead><tr><th>Case</th><th>Visibility</th><th>Outcome</th><th>Earned weight</th></tr></thead><tbody><tr v-for="row in reference.result.case_results" :key="row.case_number"><td>{{row.case_number}}</td><td>{{row.hidden?'Hidden':'Public'}}</td><td>{{row.outcome.replaceAll('_',' ')}}</td><td>{{row.earned_weight}} / {{row.weight}}</td></tr></tbody></table>
+          </div>
+          <p v-else-if="reference.result" class="help">This judge returned aggregate results only; per-case diagnostics require comparison protocol 3.</p>
         </div>
       </SectionCard>
       <div v-if="detail?.question?.question_type==='NUMERICAL'" class="grid grid-2" style="margin-top:18px"><SectionCard title="Numerical grading rule"><form class="form-grid" @submit.prevent="saveNumeric"><div class="field"><label>Expected value</label><input v-model="numericForm.expected_value" type="number" step="any" class="input" required/></div><div class="field"><label>Tolerance</label><input v-model="numericForm.tolerance" type="number" step="any" min="0" class="input" required/><span class="help">Accepted when absolute error is within tolerance.</span></div><button class="btn btn-primary" type="submit">Save rule</button></form></SectionCard><SectionCard title="Current rule"><div class="metric-list"><div class="metric-pair"><span>Expected</span><strong>{{detail.numeric_rule?.expected_value ?? '—'}}</strong></div><div class="metric-pair"><span>Tolerance</span><strong>{{detail.numeric_rule?.tolerance ?? '—'}}</strong></div></div></SectionCard></div>

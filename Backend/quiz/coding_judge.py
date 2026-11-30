@@ -80,7 +80,11 @@ def validate_config(value):
         cleaned.append(row)
     normalized = {"languages": [x for x in LANGUAGES if x in allowed], "tests": cleaned}
     encoded = json.dumps(normalized, ensure_ascii=False, separators=(",", ":"))
-    if len(encoded.encode("utf-8")) > MAX_CONFIG_BYTES:
+    try:
+        encoded_size = len(encoded.encode("utf-8"))
+    except UnicodeEncodeError as exc:
+        raise CodingConfigurationError("Coding test configuration contains invalid Unicode.") from exc
+    if encoded_size > MAX_CONFIG_BYTES:
         raise CodingConfigurationError("Coding test configuration exceeds 128 KB.")
     return normalized
 
@@ -108,12 +112,16 @@ def validate_submission(value, languages):
     return {"language": language, "code": code}
 
 
-def evaluate_code(raw_config, raw_answer, max_marks):
+def evaluate_code(raw_config, raw_answer, max_marks, *, instructor_diagnostics=None):
     """Return (Decimal marks, fully_correct, safe note) or raise on infrastructure errors.
 
     The Docker image is a trusted *configuration*, not supplied by students.
     No keys, secrets, Oracle connection info, or project files are mounted.
     """
+    # Only the authorized reference-check service supplies this private sink.
+    # Never include test-level outcomes in the ordinary student grading note.
+    if instructor_diagnostics is not None:
+        instructor_diagnostics.clear()
     config = parse_config(raw_config)
     try:
         answer = json.loads(raw_answer or "null")
@@ -197,6 +205,12 @@ def evaluate_code(raw_config, raw_answer, max_marks):
             or (status=='compile_error') != all(x=='compile_error' for x in outcomes)
             or (status=='graded' and 'compile_error' in outcomes)):
             raise JudgeUnavailable('Coding judge diagnostic report failed validation.')
+    if protocol == 3 and instructor_diagnostics is not None:
+        instructor_diagnostics.extend(
+            {'case_number': i, 'hidden': test['hidden'], 'weight': test['weight'],
+             'outcome': outcome, 'earned_weight': test['weight'] if outcome == 'pass' else 0}
+            for i, (test, outcome) in enumerate(zip(config['tests'], outcomes), 1)
+        )
     awarded = (max_marks * Decimal(passed_weight) / Decimal(total_weight)).quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP)
     if status == "compile_error":

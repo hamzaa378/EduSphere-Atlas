@@ -1,5 +1,6 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch, onUnmounted } from 'vue'
+import { getAuthEpoch } from '../../services/http.js'
 import SectionCard from '../SectionCard.vue'
 import DataTable from '../DataTable.vue'
 import StatusBadge from '../StatusBadge.vue'
@@ -31,8 +32,24 @@ const confirm=reactive({open:false,row:null})
 const selectedComponent=computed(()=>props.components.find(c=>String(c.component_id)===String(form.component_id)))
 const selectedStudent=computed(()=>props.roster.find(s=>String(s.enrollment_id)===String(form.enrollment_id)))
 const isAssignment=computed(()=>selectedComponent.value?.component_type==='ASSIGNMENT')
-async function loadSubmissions(){submissions.value=[];form.graded_submission_id='';if(!isAssignment.value||!selectedStudent.value)return;const assignment=props.assignments.find(a=>String(a.component_id)===String(form.component_id));if(!assignment)return;loadingSubs.value=true;try{const data=await api.assignments.review(assignment.assignment_id);const rows=Array.isArray(data)?data:(data?.results||data?.items||[]);submissions.value=rows.filter(r=>String(r.enrollment_id||'')===String(form.enrollment_id)||String(r.student_id||'')===String(selectedStudent.value.student_id))}catch(e){toast.error(e.message)}finally{loadingSubs.value=false}}
-watch(()=>[form.component_id,form.enrollment_id],loadSubmissions)
+let submissionGeneration=0
+async function loadSubmissions(){
+ const ticket=++submissionGeneration,epoch=getAuthEpoch(),componentId=String(form.component_id),enrollmentId=String(form.enrollment_id),studentId=String(selectedStudent.value?.student_id??'')
+ const current=()=>ticket===submissionGeneration&&epoch===getAuthEpoch()&&componentId===String(form.component_id)&&enrollmentId===String(form.enrollment_id)
+ submissions.value=[];form.graded_submission_id='';loadingSubs.value=false;pendingPreview.value=null
+ if(!isAssignment.value||!selectedStudent.value)return
+ const assignment=props.assignments.find(a=>String(a.component_id)===componentId)
+ if(!assignment)return
+ loadingSubs.value=true
+ try{
+  const data=await api.assignments.review(assignment.assignment_id)
+  if(!current())return
+  const rows=Array.isArray(data)?data:(data?.results||data?.items||[])
+  submissions.value=rows.filter(r=>String(r.enrollment_id??'')===enrollmentId||(studentId!==''&&String(r.student_id??'')===studentId))
+ }catch(e){if(current())toast.error(e.message)}finally{if(current())loadingSubs.value=false}
+}
+watch(()=>[form.component_id,form.enrollment_id],loadSubmissions,{flush:'sync'})
+onUnmounted(()=>{submissionGeneration++})
 async function record(){if(!previewCurrent.value){markError.value='Review the entry before saving. Re-preview after changing any value.';return}
 if(!window.confirm(`Record ${pendingPreview.value.mark} / ${pendingPreview.value.maximum} for ${pendingPreview.value.student} in ${pendingPreview.value.assessment}? This may update an existing mark.`))return
 pending.value=true;try{const payload={component_id:Number(form.component_id),enrollment_id:Number(form.enrollment_id),marks_obtained:Number(form.marks_obtained)};if(isAssignment.value&&form.graded_submission_id)payload.graded_submission_id=Number(form.graded_submission_id);await api.academics.recordMark(payload);toast.success('Mark recorded.');form.marks_obtained='';pendingPreview.value=null;emit('refresh')}catch(e){toast.error(e.message)}finally{pending.value=false}}

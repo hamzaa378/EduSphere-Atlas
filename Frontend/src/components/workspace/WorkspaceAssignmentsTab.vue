@@ -1,4 +1,6 @@
 <script setup>
+import {feedbackChanges,nextCriterionId,rubricScorePreview,reusableRubric} from '../../utils/assignmentReviewBatch.js'
+import {filterActivities} from '../../utils/lmsActivityFilters.js'
 import {outputMatches,comparisonLabels} from '../../utils/outputComparison.js'
 import LatePenaltyPreview from './LatePenaltyPreview.vue'
 import AssignmentVersionCompare from './AssignmentVersionCompare.vue'
@@ -30,11 +32,16 @@ const props=defineProps({
   canSubmit:{type:Boolean,default:true}, createBlockedMessage:{type:String,default:''},
   submitBlockedMessage:{type:String,default:''},
 })
+const activityKind=ref('ALL'), activityFormat=ref('ALL'), activitySearch=ref('')
+const filteredAssignments=computed(()=>filterActivities(props.assignments,{kind:activityKind.value,format:activityFormat.value,query:activitySearch.value}))
 const emit=defineEmits(['refresh'])
 const MAX_SUBMISSION_FILE_BYTES=4*1024*1024 // 4 MiB per uploaded assignment file
 const creating=ref(false),submitting=ref(false),running=ref(false),savingRow=ref(null)
 const reviewRows=ref([]),reviewTitle=ref(''),reviewAssignmentId=ref(null),reviewPractice=ref(false),reviewMax=ref(null)
 const rubricEditing=ref(null),rubricDraft=ref({criteria:[]}),rubricBusy=ref(false),reviewRubric=ref(null),bulkBusy=ref(false),studentRubric=ref(null)
+const rubricSourceId=ref('')
+const rubricTargetMax=computed(()=>rubricEditing.value?.is_practice==='Y'?rubricEditing.value?.practice_max_marks:rubricEditing.value?.official_max_marks)
+const reusableSources=computed(()=>props.assignments.filter(a=>a.has_rubric==='Y'&&String(a.assignment_id)!==String(rubricEditing.value?.assignment_id)))
 const rubricMaximum=computed(()=>rubricDraft.value.criteria.reduce((sum,c)=>sum+Number(c.max_points||0),0))
 
 const myHistory=ref([]),myHistoryTitle=ref(''),myHistoryPractice=ref(false),myHistoryRubric=ref(null)
@@ -217,18 +224,18 @@ async function checkReference(){
 }
 const rosterByStudentId=computed(()=>new Map(props.roster.map(s=>[String(s.student_id),s])))
 // Phase 14: instructor review triage. Filtering never edits student data or marks.
-const reviewSearch=ref(''),reviewStatus=ref('ALL'),reviewVersionScope=ref('ALL')
+const reviewSearch=ref(''),reviewStatus=ref('ALL'),reviewVersionScope=ref('LATEST')
 const reviewLoading=ref(false),reviewError=ref(''),historyLoading=ref(false),historyError=ref('')
-let reviewGeneration=0,historyGeneration=0,contentGeneration=0
+let reviewGeneration=0,historyGeneration=0,contentGeneration=0,rubricGeneration=0
 const reviewLatest=computed(()=>latestRows(reviewRows.value,reviewAssignmentId.value))
 function clearStoredContent(){contentGeneration++;displayedSubmission.value=null;loadingContent.value=false;storedSampleAssignmentId.value=null;storedSampleResults.value={};storedSamplesError.value=''}
-function resetReviewContext(){reviewGeneration++;historyGeneration++;clearStoredContent();reviewRows.value=[];reviewTitle.value='';reviewAssignmentId.value=null;reviewRubric.value=null;reviewLoading.value=false;reviewError.value='';myHistory.value=[];myHistoryTitle.value='';myHistoryAssignmentId.value=null;myHistoryRubric.value=null;historyLoading.value=false;historyError.value=''}
+function resetReviewContext(){reviewGeneration++;historyGeneration++;rubricGeneration++;rubricEditing.value=null;rubricSourceId.value='';rubricDraft.value={criteria:[]};rubricBusy.value=false;clearStoredContent();reviewRows.value=[];reviewTitle.value='';reviewAssignmentId.value=null;reviewRubric.value=null;reviewLoading.value=false;reviewError.value='';myHistory.value=[];myHistoryTitle.value='';myHistoryAssignmentId.value=null;myHistoryRubric.value=null;historyLoading.value=false;historyError.value=''}
 watch(()=>[props.offeringId,auth.state.user],resetReviewContext,{flush:'sync'})
 onUnmounted(resetReviewContext)
 const reviewStatuses=computed(()=>[...new Set(reviewRows.value.map(r=>String(r.submission_status||'UNKNOWN')))].sort())
 const reviewDisplayRows=computed(()=>(reviewVersionScope.value==='LATEST'?reviewLatest.value:reviewRows.value).filter(r=>
   (reviewStatus.value==='ALL'||String(r.submission_status||'UNKNOWN')===reviewStatus.value)&&
-  `${r.student_name||''} ${r.submission_id||''} ${r.submission_kind||''}`.toLowerCase().includes(reviewSearch.value.trim().toLowerCase())))
+  `${r.student_name||''} ${r.admission_no||''} ${r.submission_id||''} ${r.submission_kind||''}`.toLowerCase().includes(reviewSearch.value.trim().toLowerCase())))
 const reviewSuggestions=[
   'Good effort. Review the task requirements and check the incomplete parts.',
   'The main idea is correct. Please provide clearer reasoning and supporting examples.',
@@ -423,35 +430,61 @@ async function saveFeedback(row){
     toast.error(`Practice points must be between 0 and ${reviewMax.value}.`);return
   }
   savingRow.value=row.submission_id
-  try{await api.assignments.feedback(reviewAssignmentId.value,row.submission_id,row.feedback||'',points,reviewPractice.value);toast.success('Course feedback saved. Official marks unchanged.')}
+  const feedback=String(row.feedback??''),epoch=getAuthEpoch(),generation=reviewGeneration
+  try{await api.assignments.feedback(reviewAssignmentId.value,row.submission_id,feedback,points,reviewPractice.value);if(epoch===getAuthEpoch()&&generation===reviewGeneration){row.saved_feedback=feedback;toast.success('Course feedback saved. Official marks unchanged.')}}
   catch(e){toast.error(e.message)}finally{savingRow.value=null}
 }
 function parseRubricScores(raw){try{const obj=typeof raw==='string'?JSON.parse(raw):(raw||{});return obj&&typeof obj==='object'?obj:{}}catch{return {}}}
-function newRubricCriterion(){const i=rubricDraft.value.criteria.length+1;rubricDraft.value.criteria.push({id:`criterion_${i}`,name:`Criterion ${i}`,max_points:1,description:''})}
+function newRubricCriterion(){if(rubricDraft.value.criteria.length>=10)return;const id=nextCriterionId(rubricDraft.value.criteria);rubricDraft.value.criteria.push({id,name:`Criterion ${id.split('_')[1]}`,max_points:1,description:''})}
+function closeRubric(){rubricGeneration++;rubricEditing.value=null;rubricDraft.value={criteria:[]};rubricBusy.value=false}
 async function configureRubric(assignment){
-  rubricEditing.value=assignment;rubricBusy.value=true
+  if(rubricBusy.value)return
+  const g=++rubricGeneration,epoch=getAuthEpoch(),current=()=>g===rubricGeneration&&epoch===getAuthEpoch()
+  rubricEditing.value=assignment;rubricSourceId.value='';rubricDraft.value={criteria:[]};rubricBusy.value=true
   try{
     const result=await api.assignments.rubric(assignment.assignment_id)
-    const max=Number(assignment.practice_max_marks||assignment.official_max_marks||10)
+    if(!current())return
+    const max=Number(rubricTargetMax.value||0)
     rubricDraft.value=result?.rubric||{criteria:[{id:'correctness',name:'Correctness',description:'Quality of the submitted solution',max_points:max}]}
-  }catch(e){rubricEditing.value=null;toast.error(e.message)}finally{rubricBusy.value=false}
+  }catch(e){if(current()){rubricEditing.value=null;toast.error(e.message)}}finally{if(current())rubricBusy.value=false}
+}
+async function copyRubricDraft(){
+ if(rubricBusy.value||!rubricEditing.value)return
+ const source=reusableSources.value.find(a=>String(a.assignment_id)===String(rubricSourceId.value))
+ if(!source)return
+ if(!window.confirm('Replace the current rubric draft with criteria from this assignment? Nothing is saved yet.'))return
+ const g=++rubricGeneration,epoch=getAuthEpoch(),current=()=>g===rubricGeneration&&epoch===getAuthEpoch()
+ rubricBusy.value=true
+ try{
+  const result=await api.assignments.rubric(source.assignment_id)
+  if(!current())return
+  rubricDraft.value={criteria:reusableRubric(result?.rubric,rubricTargetMax.value)}
+  toast.success('Rubric criteria copied into draft. Review before saving.')
+ }catch(e){if(current())toast.error(e.message)}finally{if(current())rubricBusy.value=false}
 }
 async function saveRubric(){
-  if(!rubricEditing.value)return
+  if(!rubricEditing.value||rubricBusy.value||!rubricDraft.value.criteria.length)return
+  const id=rubricEditing.value.assignment_id,g=rubricGeneration,epoch=getAuthEpoch(),current=()=>g===rubricGeneration&&epoch===getAuthEpoch()
+  const criteria=rubricDraft.value.criteria.map(c=>({...c}))
   rubricBusy.value=true
   try{
-    const response=await api.assignments.saveRubric(rubricEditing.value.assignment_id,{criteria:rubricDraft.value.criteria})
+    const response=await api.assignments.saveRubric(id,{criteria})
+    if(!current())return
     rubricDraft.value=response.rubric
     toast.success('Rubric saved. Criteria are visible to students.');emit('refresh')
-  }catch(e){toast.error(e.message)}finally{rubricBusy.value=false}
+  }catch(e){if(current())toast.error(e.message)}finally{if(current())rubricBusy.value=false}
 }
 async function gradeWithRubric(row){
   if(!reviewRubric.value||savingRow.value!==null||bulkBusy.value)return
+  const preview=rubricScorePreview(reviewRubric.value.criteria,row.rubric_draft)
+  if(!preview.valid){toast.error('Enter valid points for every criterion.');return}
   const scores={};for(const c of reviewRubric.value.criteria)scores[c.id]=row.rubric_draft?.[c.id]
+  const feedback=String(row.feedback??''),epoch=getAuthEpoch(),generation=reviewGeneration
   savingRow.value=row.submission_id
   try{
-    const result=await api.assignments.gradeRubric(reviewAssignmentId.value,row.submission_id,{scores,feedback:row.feedback||''})
-    row.rubric_total=result.rubric_total;row.rubric_scores=JSON.stringify(result.rubric_scores)
+    const result=await api.assignments.gradeRubric(reviewAssignmentId.value,row.submission_id,{scores,feedback})
+    if(epoch!==getAuthEpoch()||generation!==reviewGeneration)return
+    row.saved_feedback=feedback;row.rubric_total=result.rubric_total;row.rubric_scores=JSON.stringify(result.rubric_scores)
     if(reviewPractice.value)row.practice_marks=result.rubric_total
     toast.success('Rubric grade stored in this course; official gradebook unchanged.')
   }catch(e){toast.error(e.message)}finally{savingRow.value=null}
@@ -463,14 +496,27 @@ async function importReviews(e){const file=e.target.files?.[0];e.target.value=''
   const id=reviewAssignmentId.value,epoch=getAuthEpoch(),generation=reviewGeneration
   const current=()=>id===reviewAssignmentId.value&&epoch===getAuthEpoch()&&generation===reviewGeneration
   if(file.size>65536){toast.error('Review CSV must be at most 64 KiB.');return}
-  if(!window.confirm('Apply feedback in this CSV to existing submissions? This changes course feedback only.'))return
+  if(!window.confirm('Apply CSV feedback to existing submission versions? Nonblank practice_marks may also update practice points when permitted. Official grades will not change. Unsaved review edits will be discarded after a successful import.'))return
   bulkBusy.value=true
   try{const text=await file.text();if(!current())return;const result=await api.assignments.importFeedbackCsv(id,text);if(!current())return;toast.success(`${result.updated} submission feedback row(s) saved.`);const row=props.assignments.find(a=>a.assignment_id===id);if(row)await review(row,true)}catch(e){if(current())toast.error(e.message)}finally{bulkBusy.value=false}
 }
-async function bulkSaveFeedback(){if(!reviewRows.value.length||bulkBusy.value||savingRow.value!==null)return
-  if(!window.confirm(`Save feedback for ${reviewRows.value.length} submissions in one transaction?`))return
-  bulkBusy.value=true
-  try{const rows=reviewRows.value.map(r=>({submission_id:r.submission_id,feedback:r.feedback||'',...(!reviewRubric.value&&reviewPractice.value?{practice_marks:r.practice_marks===''?null:r.practice_marks}: {})}));const result=await api.assignments.bulkFeedback(reviewAssignmentId.value,rows);toast.success(`${result.updated} feedback rows saved.`)}catch(e){toast.error(e.message)}finally{bulkBusy.value=false}
+const visibleFeedbackCount=computed(()=>reviewDisplayRows.value.filter(r=>String(r.feedback??'')!==String(r.saved_feedback??'')).length)
+async function bulkSaveFeedback(){
+ if(bulkBusy.value||savingRow.value!==null||!reviewAssignmentId.value)return
+ let rows
+ try{rows=feedbackChanges(reviewDisplayRows.value,reviewAssignmentId.value)}catch(e){toast.error(e.message);return}
+ if(!rows.length||rows.length>100)return
+ if(!window.confirm(`Save changed feedback for ${rows.length} submission versions matching your filters (all pages)? No marks will change.`))return
+ const id=reviewAssignmentId.value,epoch=getAuthEpoch(),generation=reviewGeneration
+ const current=()=>id===reviewAssignmentId.value&&epoch===getAuthEpoch()&&generation===reviewGeneration
+ bulkBusy.value=true
+ try{
+  const result=await api.assignments.bulkFeedback(id,rows)
+  if(!current())return
+  const saved=new Map(rows.map(r=>[r.submission_id,r.feedback]))
+  for(const row of reviewRows.value)if(saved.has(Number(row.submission_id)))row.saved_feedback=saved.get(Number(row.submission_id))
+  toast.success(`${result.updated} feedback rows saved. Marks unchanged.`)
+ }catch(e){if(current())toast.error(e.message)}finally{bulkBusy.value=false}
 }
 async function viewMyHistory(row){
   const generation=++historyGeneration,epoch=getAuthEpoch(),current=()=>generation===historyGeneration&&epoch===getAuthEpoch()
@@ -491,18 +537,28 @@ async function viewMyHistory(row){
 async function review(row,refreshAfterImport=false){
   if((bulkBusy.value&&!refreshAfterImport)||savingRow.value!==null)return
   const generation=++reviewGeneration,epoch=getAuthEpoch(),current=()=>generation===reviewGeneration&&epoch===getAuthEpoch()
-  clearStoredContent();reviewLoading.value=true;reviewError.value='';reviewVersionScope.value='ALL';reviewSearch.value='';reviewStatus.value='ALL'
+  clearStoredContent();reviewLoading.value=true;reviewError.value='';reviewVersionScope.value='LATEST';reviewSearch.value='';reviewStatus.value='ALL'
   reviewRows.value=[];reviewTitle.value='';reviewRubric.value=null
   reviewAssignmentId.value=row.assignment_id;reviewPractice.value=row.is_practice==='Y';reviewMax.value=row.practice_max_marks
   try{
     const [data,rubricData]=await Promise.all([api.assignments.review(row.assignment_id),api.assignments.rubric(row.assignment_id)])
     if(!current())return
     const rows=Array.isArray(data)?data:(data?.results||data?.items||[])
-    reviewRows.value=rows.map(r=>({...r,rubric_draft:parseRubricScores(r.rubric_scores),student_name:rosterByStudentId.value.get(String(r.student_id))?.student_name||'Student name unavailable',admission_no:rosterByStudentId.value.get(String(r.student_id))?.admission_no||'—'}))
+    reviewRows.value=rows.map(r=>({...r,saved_feedback:String(r.feedback??''),rubric_draft:parseRubricScores(r.rubric_scores),student_name:rosterByStudentId.value.get(String(r.student_id))?.student_name||'Student name unavailable',admission_no:rosterByStudentId.value.get(String(r.student_id))?.admission_no||'—'}))
     reviewRubric.value=rubricData?.rubric||null
     reviewTitle.value=row.assignment_title||'Assignment'
   }catch(e){if(current())reviewError.value=e.message}finally{if(current())reviewLoading.value=false}
 }
+let lastReviewLink=''
+watch(()=>[props.offeringId,props.assignments,route.query.review_assignment,props.isInstructor],()=>{
+ if(!props.isInstructor||auth.state.user?.role!=='INSTRUCTOR')return
+ const raw=route.query.review_assignment
+ if(typeof raw!=='string'||!(/^[1-9]\d*$/.test(raw)))return
+ const row=props.assignments.find(a=>String(a.assignment_id)===raw)
+ const key=`${props.offeringId}:${raw}`
+ if(!row||key===lastReviewLink||bulkBusy.value||savingRow.value!==null)return
+ lastReviewLink=key;review(row)
+},{immediate:true})
 async function loadInsights(){loadingInsights.value=true;try{const data=await api.assignments.insights(props.offeringId);insights.value=Array.isArray(data)?data:[]}catch(e){toast.error(e.message)}finally{loadingInsights.value=false}}
 </script>
 <template>
@@ -587,7 +643,7 @@ async function loadInsights(){loadingInsights.value=true;try{const data=await ap
       </form>
     </SectionCard>
 
-    <SectionCard title="Assignments"><DataTable :rows="assignments" :columns="[{key:'assignment_title',label:'Assignment'},{key:'is_practice',label:'Type'},{key:'submission_mode',label:'Submission'},{key:'due_date',label:'Due',type:'datetime'},{key:'allow_resubmission',label:'Resubmission'}]"><template #cell-is_practice="{value}">{{value==='Y'?'Practice':'Graded'}}</template><template #cell-submission_mode="{row}">{{row.web_project_mode==='Y'?'Frontend web project':row.submission_mode==='CODE_ONLY'?'Coding':'Text / file'}}</template><template #cell-allow_resubmission="{value}"><StatusBadge :value="value"/></template><template #actions="{row}"><template v-if="isInstructor"><button class="btn btn-soft btn-sm" @click="review(row)">Review</button><button class="btn btn-soft btn-sm" @click="configureRubric(row)">Rubric</button><button v-if="row.submission_mode==='CODE_ONLY'" class="btn btn-soft btn-sm" @click="editCodingAssignment(row)">Coding languages / tests</button><button v-if="row.submission_mode==='CODE_ONLY'" class="btn btn-soft btn-sm" @click="openReferencePreflight(row)">Verify coding tests</button></template><button v-else-if="isStudent" class="btn btn-soft btn-sm" @click="viewMyHistory(row)">My submissions</button></template></DataTable></SectionCard>
+    <SectionCard title="Assignments"><div class="form-grid form-grid-3"><label class="field">Find assignment<input v-model="activitySearch" type="search" class="input" /></label><label class="field">Assessment type<select v-model="activityKind" class="select"><option value="ALL">All</option><option value="PRACTICE">Practice</option><option value="GRADED">Graded</option></select></label><label class="field">Format<select v-model="activityFormat" class="select"><option value="ALL">All</option><option value="ANY">Text / file</option><option value="CODE_ONLY">Coding</option><option value="WEB_PROJECT">Web project</option></select></label></div><p class="help" role="status">{{filteredAssignments.length}} of {{assignments.length}} assignments</p><DataTable :rows="filteredAssignments" :searchable="false" :columns="[{key:'assignment_title',label:'Assignment'},{key:'is_practice',label:'Type'},{key:'submission_mode',label:'Submission'},{key:'due_date',label:'Due',type:'datetime'},{key:'allow_resubmission',label:'Resubmission'}]"><template #cell-is_practice="{value}">{{value==='Y'?'Practice':'Graded'}}</template><template #cell-submission_mode="{row}">{{row.web_project_mode==='Y'?'Frontend web project':row.submission_mode==='CODE_ONLY'?'Coding':'Text / file'}}</template><template #cell-allow_resubmission="{value}"><StatusBadge :value="value"/></template><template #actions="{row}"><template v-if="isInstructor"><button class="btn btn-soft btn-sm" @click="review(row)">Review</button><button class="btn btn-soft btn-sm" @click="configureRubric(row)">Rubric</button><button v-if="row.submission_mode==='CODE_ONLY'" class="btn btn-soft btn-sm" @click="editCodingAssignment(row)">Coding languages / tests</button><button v-if="row.submission_mode==='CODE_ONLY'" class="btn btn-soft btn-sm" @click="openReferencePreflight(row)">Verify coding tests</button></template><button v-else-if="isStudent" class="btn btn-soft btn-sm" @click="viewMyHistory(row)">My submissions</button></template></DataTable></SectionCard>
     <SectionCard v-if="isInstructor&&managingCodingAssignment" :title="`Configure coding assignment — ${managingCodingAssignment.assignment_title}`" subtitle="Only instructors assigned to this course can change allowed languages or tests. The backend blocks changes after the first submission.">
       <div class="field"><label for="manage-assignment-languages">Allowed languages and hidden grading tests (JSON)</label><textarea id="manage-assignment-languages" v-model="codingUpdateText" rows="12" class="textarea code-box" spellcheck="false" maxlength="128000" /></div>
       <div class="toolbar"><button type="button" class="btn btn-soft" :disabled="codingUpdateBusy" @click="enableAllExistingCodingLanguages">Enable all ten languages</button><button type="button" class="btn btn-primary" :disabled="codingUpdateBusy" @click="saveExistingCodingLanguages">{{codingUpdateBusy?'Saving…':'Save configuration'}}</button><button type="button" class="btn btn-soft" @click="managingCodingAssignment=null">Cancel</button></div>
@@ -600,14 +656,15 @@ async function loadInsights(){loadingInsights.value=true;try{const data=await ap
       <div v-if="referenceResult" class="notice" :class="referenceResult.all_passed?'notice-success':'notice-error'" role="status"><strong>{{referenceResult.all_passed?'All tests passed':'Reference solution failed some tests'}}</strong> · {{referenceResult.weighted_percent}}% · {{referenceResult.summary}} <small>No submissions or marks were modified.</small></div>
     </SectionCard>
     <SectionCard v-if="isInstructor&&rubricEditing" :title="`Rubric editor — ${rubricEditing.assignment_title}`" subtitle="Define transparent criteria before the first submission. Criteria must sum to the assignment maximum; rubric scoring never changes official grades automatically.">
+      <div v-if="reusableSources.length" class="toolbar"><label>Reuse an existing course rubric<select v-model="rubricSourceId" class="select" :disabled="rubricBusy"><option value="">Choose assignment</option><option v-for="a in reusableSources" :key="a.assignment_id" :value="String(a.assignment_id)">{{a.assignment_title}}</option></select></label><button class="btn btn-soft" type="button" :disabled="rubricBusy||!rubricSourceId" @click="copyRubricDraft">Copy criteria to draft</button><small>Only matching total points are supported. Saving still requires the normal pre-submission checks.</small></div>
       <div v-for="(criterion,i) in rubricDraft.criteria" :key="i" class="rubric-field">
-        <label>Criterion ID<input v-model="criterion.id" class="input" maxlength="32" placeholder="correctness" /></label>
-        <label>Criterion name<input v-model="criterion.name" class="input" maxlength="80" placeholder="Correctness" /></label>
-        <label>Maximum points<input v-model.number="criterion.max_points" class="input" type="number" min="0.01" max="1000" step="0.01" /></label>
-        <label>Description<input v-model="criterion.description" class="input" maxlength="300" placeholder="What earns full marks" /></label>
-        <button class="btn btn-soft btn-sm" type="button" :disabled="rubricDraft.criteria.length<=1" @click="rubricDraft.criteria.splice(i,1)">Remove</button>
+        <label>Criterion ID<input v-model="criterion.id" :disabled="rubricBusy" class="input" maxlength="32" placeholder="correctness" /></label>
+        <label>Criterion name<input v-model="criterion.name" :disabled="rubricBusy" class="input" maxlength="80" placeholder="Correctness" /></label>
+        <label>Maximum points<input v-model.number="criterion.max_points" :disabled="rubricBusy" class="input" type="number" min="0.01" max="1000" step="0.01" /></label>
+        <label>Description<input v-model="criterion.description" :disabled="rubricBusy" class="input" maxlength="300" placeholder="What earns full marks" /></label>
+        <button class="btn btn-soft btn-sm" type="button" :disabled="rubricBusy||rubricDraft.criteria.length<=1" @click="rubricDraft.criteria.splice(i,1)">Remove</button>
       </div>
-      <div class="toolbar"><span>Current rubric total: <strong>{{rubricMaximum}}</strong></span><button type="button" class="btn btn-soft" :disabled="rubricDraft.criteria.length>=10" @click="newRubricCriterion">Add criterion</button><button type="button" class="btn btn-primary" :disabled="rubricBusy" @click="saveRubric">{{rubricBusy?'Saving…':'Save rubric'}}</button><button type="button" class="btn btn-soft" @click="rubricEditing=null">Close</button></div>
+      <div class="toolbar"><span>Current rubric total: <strong>{{rubricMaximum}}</strong> / {{rubricTargetMax??'Unavailable'}}</span><button type="button" class="btn btn-soft" :disabled="rubricBusy||rubricDraft.criteria.length>=10" @click="newRubricCriterion">Add criterion</button><button type="button" class="btn btn-primary" :disabled="rubricBusy||!rubricDraft.criteria.length" @click="saveRubric">{{rubricBusy?'Saving…':'Save rubric'}}</button><button type="button" class="btn btn-soft" :disabled="rubricBusy" @click="closeRubric">Close</button></div>
     </SectionCard>
     <SectionCard v-if="isInstructor" title="Assignment analytics" subtitle="Live course-only counts and auto-grading summaries; no extra schema tables."><button class="btn btn-soft" :disabled="loadingInsights" @click="loadInsights">{{loadingInsights?'Loading…':'Refresh course insights'}}</button><DataTable v-if="insights.length" :rows="insights" :columns="[{key:'assignment_title',label:'Assignment'},{key:'students_submitted',label:'Students'},{key:'submission_versions',label:'Versions'},{key:'code_versions',label:'Coding'},{key:'auto_graded',label:'Auto graded'},{key:'avg_auto_marks',label:'Average auto mark'}]"/></SectionCard>
     <p v-if="historyLoading" role="status">Loading submission history…</p><p v-if="historyError" role="alert" class="notice notice-error">{{historyError}}</p>
@@ -619,17 +676,17 @@ async function loadInsights(){loadingInsights.value=true;try{const data=await ap
     </SectionCard>
     <p v-if="reviewLoading" role="status">Loading assignment review…</p><p v-if="reviewError" role="alert" class="notice notice-error">{{reviewError}}</p>
     <SectionCard v-if="isInstructor&&(reviewRows.length||reviewTitle)" :title="`Submissions — ${reviewTitle}`" subtitle="Feedback, rubric scoring and CSV import stay in the course; official marks are not updated by this screen.">
-      <div class="toolbar" style="margin-bottom:.8rem"><button class="btn btn-soft" :disabled="bulkBusy" @click="exportReviews">Export review CSV</button><label class="btn btn-soft" :class="{'disabled':bulkBusy}">Import edited CSV<input class="visually-hidden" type="file" accept=".csv,text/csv" :disabled="bulkBusy||savingRow!==null" @change="importReviews" /></label><button class="btn btn-primary" :disabled="bulkBusy||savingRow!==null||!reviewRows.length||reviewRows.length>100" @click="bulkSaveFeedback">Save all feedback (atomic)</button><small v-if="reviewRows.length>100">Bulk requests support 100 rows maximum.</small></div>
+      <div class="toolbar" style="margin-bottom:.8rem"><button class="btn btn-soft" :disabled="bulkBusy" @click="exportReviews">Export review CSV</button><label class="btn btn-soft" :class="{'disabled':bulkBusy}">Import edited CSV<input class="visually-hidden" type="file" accept=".csv,text/csv" :disabled="bulkBusy||savingRow!==null" @change="importReviews" /></label><button class="btn btn-primary" :disabled="bulkBusy||savingRow!==null||!visibleFeedbackCount||visibleFeedbackCount>100" @click="bulkSaveFeedback">Save {{visibleFeedbackCount}} changed matching feedback rows</button><small v-if="visibleFeedbackCount>100">Filter to at most 100 changed rows.</small></div>
       <div class="form-grid form-grid-3" style="margin-bottom:12px">
         <div class="field"><label for="phase14-review-search">Find student or submission</label><input id="phase14-review-search" v-model="reviewSearch" class="input" placeholder="Search student or submission ID" /></div>
         <div class="field"><label for="phase14-review-state">Submission status</label><select id="phase14-review-state" v-model="reviewStatus" class="select"><option value="ALL">All statuses</option><option v-for="state in reviewStatuses" :key="state" :value="state">{{state.replaceAll('_',' ')}}</option></select></div>
         <div class="field"><label for="phase52-version-scope">Version scope</label><select id="phase52-version-scope" v-model="reviewVersionScope" class="select"><option value="ALL">All saved versions</option><option value="LATEST">Latest version per student</option></select></div>
-        <div class="field"><label>Visible submissions</label><p class="help">{{reviewDisplayRows.length}} of {{reviewRows.length}} saved versions · {{reviewLatest.length}} students. Bulk save above applies to all loaded rows, including filtered-out rows.</p></div>
+        <div class="field"><label>Visible submissions</label><p class="help">{{reviewDisplayRows.length}} of {{reviewRows.length}} saved versions · {{reviewLatest.length}} students. Bulk save applies only to changed feedback matching these filters across all table pages. Practice points and rubric scores must be saved individually.</p></div>
       </div>
-      <DataTable :rows="reviewDisplayRows" :columns="[{key:'student_name',label:'Student'},{key:'submission_version',label:'Version'},{key:'submission_kind',label:'Format'},{key:'auto_marks',label:'Suggested marks'},{key:'submission_status',label:'Status'},...(reviewRubric?[{key:'rubric_scores',label:'Rubric grading'}]:reviewPractice?[{key:'practice_marks',label:'Practice points'}]:[]),{key:'feedback',label:'Feedback'}]">
+      <DataTable :rows="reviewDisplayRows" :searchable="false" :columns="[{key:'student_name',label:'Student'},{key:'submission_version',label:'Version'},{key:'submission_kind',label:'Format'},{key:'auto_marks',label:'Suggested marks'},{key:'submission_status',label:'Status'},...(reviewRubric?[{key:'rubric_scores',label:'Rubric grading'}]:reviewPractice?[{key:'practice_marks',label:'Practice points'}]:[]),{key:'feedback',label:'Feedback'}]">
         <template #cell-submission_status="{value}"><StatusBadge :value="value"/></template>
         <template #cell-practice_marks="{row}"><div class="field"><label :for="`practice-mark-${row.submission_id}`">Out of {{reviewMax}}</label><input :id="`practice-mark-${row.submission_id}`" v-model="row.practice_marks" type="number" min="0" :max="reviewMax" step="0.01" class="input" placeholder="Not marked"/></div></template>
-        <template #cell-rubric_scores="{row}"><div class="rubric-score"><label v-for="criterion in reviewRubric?.criteria||[]" :key="criterion.id">{{criterion.name}} / {{criterion.max_points}}<input v-model.number="row.rubric_draft[criterion.id]" type="number" min="0" :max="criterion.max_points" step="0.01" class="input" /></label><strong v-if="row.rubric_total!=null">Current: {{row.rubric_total}} / {{reviewRubric?.max_points}}</strong></div></template>
+        <template #cell-rubric_scores="{row}"><div class="rubric-score"><label v-for="criterion in reviewRubric?.criteria||[]" :key="criterion.id">{{criterion.name}} / {{criterion.max_points}}<input v-model.number="row.rubric_draft[criterion.id]" type="number" min="0" :max="criterion.max_points" step="0.01" class="input" /></label><strong v-if="row.rubric_total!=null">Current: {{row.rubric_total}} / {{reviewRubric?.max_points}}</strong><small v-if="rubricScorePreview(reviewRubric.criteria,row.rubric_draft).valid">Draft total: {{rubricScorePreview(reviewRubric.criteria,row.rubric_draft).total}} / {{reviewRubric.max_points}}</small><small v-else>Enter valid points for every criterion.</small></div></template>
         <template #cell-feedback="{row}"><div class="field"><input v-model="row.feedback" class="input" maxlength="1000" placeholder="Feedback to student"/><select class="select" aria-label="Add feedback suggestion" @change="appendReviewSuggestion(row,$event.target.value);$event.target.value=''" ><option value="">Insert feedback starter</option><option v-for="suggestion in reviewSuggestions" :key="suggestion" :value="suggestion">{{suggestion}}</option></select><button class="btn btn-soft btn-sm" :disabled="savingRow!==null||bulkBusy" @click="reviewRubric?gradeWithRubric(row):saveFeedback(row)">{{savingRow===row.submission_id?'Saving…':reviewRubric?'Save rubric grade':'Save feedback'}}</button></div></template>
         <template #actions="{row}"><button class="btn btn-soft btn-sm" @click="openSubmission(row)">{{row.submission_kind==='FILE'?'Download':'View work'}}</button></template>
       </DataTable>

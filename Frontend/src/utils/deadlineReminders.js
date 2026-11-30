@@ -7,7 +7,7 @@ export function normalizeSchedule(events, now = new Date()) {
       Number.isFinite(new Date(event.at).getTime()) &&
       new Date(event.at).getTime() >= now.getTime() - 86_400_000)
     .map(event => ({
-      id: String(event.id), kind: event.kind, name: event.title,
+      id: String(event.id), offeringId: Number(event.offering_id), kind: event.kind, name: event.title,
       at: event.at, all_day: !!event.all_day,
       course: String(event.course_code || ''),
       progress: ['SUBMISSION_RECORDED','STARTED_OR_DRAFT','NO_SUBMISSION_RECORDED','SCHEDULE_ONLY'].includes(event.progress) ? event.progress : 'UNKNOWN',
@@ -15,7 +15,7 @@ export function normalizeSchedule(events, now = new Date()) {
       individual_extension: event.individual_extension === true,
       to: `/offerings/${Number(event.offering_id)}?tab=${event.kind === 'ASSIGNMENT' ? 'assignments' : event.kind.startsWith('QUIZ') ? 'quizzes' : 'exams'}`,
     }))
-    .filter(event => /^\/offerings\/[1-9]\d*\?/.test(event.to))
+    .filter(event => Number.isSafeInteger(event.offeringId) && event.offeringId>0 && /^\/offerings\/[1-9]\d*\?/.test(event.to))
     .sort((a, b) => new Date(a.at) - new Date(b.at))
 }
 export function dueSoon(events, now = new Date(), hours = 24) {

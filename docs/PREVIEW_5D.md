@@ -1,0 +1,25 @@
+# Preview 5D — UI, accessibility and performance consolidation
+
+Cumulative source update from Preview 5C (`3e95e439fb12dd263255adf0970d7c1f14ddf31b6b63ddd1887a5a4af5b00d5a`). All 739 prior source manifest entries verified. LMS scope only; no migration, dependency or Docker judge change. This is the last scheduled Preview 5 source round before the separate consolidated native build/deployment.
+
+## Shared UI
+
+- Course workspace now uses the view-provided header title, explicit learning-path shortcut, labelled keyboard-accessible tab panel, and horizontal mobile tab scrolling. Failed assignment, quiz and material retrieval displays unavailable metrics rather than false zero counts; a failed assignment request cannot imply no upcoming deadlines. Underlying section data still loads through the existing role-scoped APIs and retry banner; this change does not make all initial API requests lazy.
+- Mobile navigation has a dedicated close control, keyboard traversal containment, focus restoration to the menu, responsive viewport handling, and inert closed drawer/background surfaces. Reduced-motion styling no longer overrides the drawer's closed position. The mobile search icon remains visible, and toolbar controls can wrap on narrow screens. Ctrl+K refreshes the local workspace when opening the palette, duplicate universal-search entries are removed, active results scroll into view, and the palette has an explicit close control and result count.
+- The shared confirmation dialog uses the native HTML dialog API: labelled title and message, safe cancel-first focus, browser modal background isolation, native focus return, escape and outside dismissal only when not busy, and busy-state focus. Native modal behavior assumes a modern supported browser; live focus and assistive technology verification still required.
+- Shared DataTable distinguishes no matching records from an empty source, offers search clearing, announces visible range and page, resets pagination when sort/filter changes, synchronizes the configured page size, clears invalid sort keys, and provides a labelled keyboard-scrollable table region. Only the sorted header receives aria-sort. Existing table data and permissions are preserved.
+
+## Performance
+
+- Nine larger course tab components are dynamically imported (insights, community, learning path, assignments, quizzes, roster/grading, grading scheme, attendance review and recording). They use loading/error components, one automatic load retry and a 30-second timeout. Existing routes and role guards remain unchanged. Initial bundle byte size and actual browser load improvement require the full Vite build and network profiling. Already shared modules may still be included in the initial chunk.
+- Course nearest assignment deadline selection uses a single stable linear pass rather than filtering/sorting with repeated date parsing.
+- Shared date, date-time and number formatters reuse three Intl instances instead of constructing one per cell. Formatting matches the previous options in the current runtime timezone. Reload the page if the device timezone changes mid-session.
+- Backend Oracle fetch_all normalizes cursor column names once per nonempty result set, rather than once per row. Preserves value conversion, duplicate-column behavior, empty results, cursor cleanup and rollback behavior. For 1,000 rows with 12 columns this reduces column-name normalization calls from 12,000 to 12 (operation counts, not a measured end-to-end speedup). No SQL query or schema change.
+
+## Verification scope
+
+Portable source tests: 1,140 backend executions, 561 frontend tests, 114 Vue SFC script/template checks, six installer checks. Backend includes four new mocked driver tests and frontend includes ten new utility/source-contract tests. An initial driver fixture failure was corrected by giving the test module its package context and stubbing the existing Oracle error extraction dependency; the production error path was not changed. Full Vite build, native Oracle, native Docker, live browser/mobile/accessibility checks and Windows deployment remain deferred. No new GitHub push. These improvements are not WCAG certification or a measured production performance claim.
+
+## Consolidated Preview 5 gate
+
+Verify the cumulative ZIP and manifest, copy existing private environment configuration to a new installation directory, install locked frontend and existing backend dependencies, run the portable checks, run the production frontend build, validate Django configuration, verify existing Migration 34 and data integrity without re-running the installer, then launch the application and collect live role-specific acceptance and representative performance evidence. Retain the working Preview 3 HF2 installation as rollback. Broader visual redesign, browser-level keyboard verification, native performance measurements, server-side search/pagination, grading conflict resolution, persistent collaborative unread tracking and new analytics remain follow-up work.

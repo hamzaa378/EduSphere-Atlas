@@ -277,27 +277,33 @@ def offering_integrity(principal, offering_id):
         raise PermissionDeniedError('Only course instructors and admins can view quiz activity.')
     oid = _access(principal, offering_id)
     rows = fetch_all(f'''
+        WITH recent_attempts AS (
+            SELECT qa.ATTEMPT_ID, qa.ATTEMPT_NO, qa.STARTED_AT, qa.SUBMITTED_AT,
+                   q.QUIZ_ID, q.QUIZ_TITLE, qa.STUDENT_ID
+            FROM {object_name('QUIZ_ATTEMPT')} qa
+            JOIN {object_name('QUIZ')} q ON q.QUIZ_ID=qa.QUIZ_ID
+            LEFT JOIN {object_name('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=q.COMPONENT_ID
+            LEFT JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
+            WHERE COALESCE(gs.OFFERING_ID,q.OFFERING_ID)=?
+              AND qa.STARTED_AT >= LOCALTIMESTAMP - INTERVAL '90' DAY
+            ORDER BY qa.STARTED_AT DESC, qa.ATTEMPT_ID DESC
+            FETCH FIRST 100 ROWS ONLY
+        )
         SELECT qa.ATTEMPT_ID, qa.ATTEMPT_NO, qa.STARTED_AT, qa.SUBMITTED_AT,
-               q.QUIZ_ID, q.QUIZ_TITLE, su.USERNAME AS STUDENT_USERNAME,
+               qa.QUIZ_ID, qa.QUIZ_TITLE, su.USERNAME AS STUDENT_USERNAME,
                SUM(CASE WHEN al.ACTIVITY_TYPE='QUIZ_TAB_HIDDEN' THEN 1 ELSE 0 END) AS TAB_HIDDEN,
                SUM(CASE WHEN al.ACTIVITY_TYPE='QUIZ_PASTE_BLOCKED' THEN 1 ELSE 0 END) AS PASTE_BLOCKED,
                SUM(CASE WHEN al.ACTIVITY_TYPE='QUIZ_HEARTBEAT' THEN 1 ELSE 0 END) AS HEARTBEATS
-        FROM {object_name('QUIZ_ATTEMPT')} qa
-        JOIN {object_name('QUIZ')} q ON q.QUIZ_ID=qa.QUIZ_ID
-        LEFT JOIN {object_name('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=q.COMPONENT_ID
-        LEFT JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
+        FROM recent_attempts qa
         JOIN {object_name('STUDENT')} s ON s.STUDENT_ID=qa.STUDENT_ID
         JOIN {object_name('LMS_USER')} su ON su.USER_ID=s.USER_ID
         LEFT JOIN {object_name('ACTIVITY_LOG')} al
           ON al.USER_ID=su.USER_ID
          AND al.ACTIVITY_TYPE IN ('QUIZ_TAB_HIDDEN','QUIZ_PASTE_BLOCKED','QUIZ_HEARTBEAT')
          AND al.ACTIVITY_DESCRIPTION LIKE 'attempt=' || TO_CHAR(qa.ATTEMPT_ID) || ';%'
-        WHERE COALESCE(gs.OFFERING_ID,q.OFFERING_ID)=?
-          AND qa.STARTED_AT >= LOCALTIMESTAMP - INTERVAL '90' DAY
         GROUP BY qa.ATTEMPT_ID, qa.ATTEMPT_NO, qa.STARTED_AT, qa.SUBMITTED_AT,
-                 q.QUIZ_ID, q.QUIZ_TITLE, su.USERNAME
-        ORDER BY qa.STARTED_AT DESC
-        FETCH FIRST 100 ROWS ONLY''', (oid,))
+                 qa.QUIZ_ID, qa.QUIZ_TITLE, su.USERNAME
+        ORDER BY qa.STARTED_AT DESC, qa.ATTEMPT_ID DESC''', (oid,))
     attempts = [{
         'attempt_id': int(r['attempt_id']),
         'quiz_id': int(r['quiz_id']),
@@ -424,17 +430,16 @@ def offering_learning_trends(principal, offering_id):
         GROUP BY TO_CHAR(qa.SUBMITTED_AT,'IYYY-IW'),
                  CASE WHEN q.COMPONENT_ID IS NULL THEN 'PRACTICE' ELSE 'GRADED' END
         ORDER BY WEEK_KEY, QUIZ_KIND
-        FETCH FIRST 24 ROWS ONLY
+        FETCH FIRST 26 ROWS ONLY
     ''', (oid,))
     question_types = fetch_all(f'''
         SELECT qt.QUESTION_TYPE, COUNT(gq.QUESTION_ID) AS GRADED_RESPONSES,
-               ROUND(AVG(CASE WHEN qq.QUESTION_MARKS>0 THEN
-                   100*gq.MARKS_AWARDED/qq.QUESTION_MARKS END),2) AS MEAN_PERCENT
+               ROUND(AVG(CASE WHEN gq.MAX_MARKS>0 THEN
+                   100*gq.MARKS_AWARDED/gq.MAX_MARKS END),2) AS MEAN_PERCENT
         FROM {object_name('QUIZ_QUESTION_GRADE')} gq
         JOIN {object_name('QUIZ_GRADING')} grading ON grading.GRADING_ID=gq.GRADING_ID
         JOIN {object_name('QUIZ_ATTEMPT')} qa ON qa.ATTEMPT_ID=grading.ATTEMPT_ID
         JOIN {object_name('QUIZ')} q ON q.QUIZ_ID=qa.QUIZ_ID
-        JOIN {object_name('QUIZ_QUESTION')} qq ON qq.QUIZ_ID=q.QUIZ_ID AND qq.QUESTION_ID=gq.QUESTION_ID
         JOIN {object_name('QUESTION')} qt ON qt.QUESTION_ID=gq.QUESTION_ID
         LEFT JOIN {object_name('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=q.COMPONENT_ID
         LEFT JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
@@ -492,15 +497,13 @@ def offering_topic_mastery(principal, offering_id):
                CASE WHEN q.COMPONENT_ID IS NULL THEN 'PRACTICE' ELSE 'GRADED' END AS KIND,
                COUNT(*) AS SCORED_RESPONSES,
                COUNT(DISTINCT qa.STUDENT_ID) AS STUDENT_COUNT,
-               ROUND(AVG(CASE WHEN qq.QUESTION_MARKS>0
-                   THEN 100*qqg.MARKS_AWARDED/qq.QUESTION_MARKS END),2) AS MEAN_PERCENT
+               ROUND(AVG(CASE WHEN qqg.MAX_MARKS>0
+                   THEN 100*qqg.MARKS_AWARDED/qqg.MAX_MARKS END),2) AS MEAN_PERCENT
         FROM {object_name('QUIZ_QUESTION_GRADE')} qqg
         JOIN {object_name('QUIZ_GRADING')} g ON g.GRADING_ID=qqg.GRADING_ID
         JOIN {object_name('QUIZ_ATTEMPT')} qa ON qa.ATTEMPT_ID=g.ATTEMPT_ID
         JOIN {object_name('QUIZ')} q ON q.QUIZ_ID=qa.QUIZ_ID
         JOIN {object_name('QUESTION')} qt ON qt.QUESTION_ID=qqg.QUESTION_ID
-        JOIN {object_name('QUIZ_QUESTION')} qq
-          ON qq.QUESTION_ID=qt.QUESTION_ID AND qq.QUIZ_ID=q.QUIZ_ID
         LEFT JOIN {object_name('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=q.COMPONENT_ID
         LEFT JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
         WHERE {' AND '.join(where)}
@@ -578,14 +581,12 @@ def offering_topic_trajectory(principal, offering_id):
                CASE WHEN q.COMPONENT_ID IS NULL THEN 'PRACTICE' ELSE 'GRADED' END AS KIND,
                COUNT(*) AS RESPONSE_COUNT,
                COUNT(DISTINCT qa.STUDENT_ID) AS STUDENT_COUNT,
-               ROUND(AVG(CASE WHEN qq.QUESTION_MARKS > 0
-                   THEN 100*qqg.MARKS_AWARDED/qq.QUESTION_MARKS END), 2) AS MEAN_PERCENT
+               ROUND(AVG(CASE WHEN qqg.MAX_MARKS > 0
+                   THEN 100*qqg.MARKS_AWARDED/qqg.MAX_MARKS END), 2) AS MEAN_PERCENT
         FROM {object_name('QUIZ_QUESTION_GRADE')} qqg
         JOIN {object_name('QUIZ_GRADING')} g ON g.GRADING_ID=qqg.GRADING_ID
         JOIN {object_name('QUIZ_ATTEMPT')} qa ON qa.ATTEMPT_ID=g.ATTEMPT_ID
         JOIN {object_name('QUIZ')} q ON q.QUIZ_ID=qa.QUIZ_ID
-        JOIN {object_name('QUIZ_QUESTION')} qq
-          ON qq.QUESTION_ID=qqg.QUESTION_ID AND qq.QUIZ_ID=q.QUIZ_ID
         JOIN {object_name('QUESTION')} qt ON qt.QUESTION_ID=qqg.QUESTION_ID
         LEFT JOIN {object_name('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=q.COMPONENT_ID
         LEFT JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID

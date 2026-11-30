@@ -62,6 +62,15 @@ class QuizAssessmentReadinessView(NoStoreQuizAPIView):
             request.user.role,request.user.instructor_id,quiz_id)})
 
 
+class QuizAuthoringLayoutView(NoStoreQuizAPIView):
+    authentication_classes = [LMSJWTAuthentication]
+    permission_classes = [IsInstructor | IsAdmin]
+
+    def get(self, request, quiz_id):
+        return Response({'success': True, 'data': QuizService.authoring_layout(
+            request.user.role, request.user.instructor_id, quiz_id)})
+
+
 class QuizOfficialPoolView(NoStoreQuizAPIView):
     authentication_classes = [LMSJWTAuthentication]
     permission_classes = [IsInstructor]
@@ -365,6 +374,16 @@ class QuestionCodingReferenceView(NoStoreQuizAPIView):
             code=request.data.get('code'),
         )
         return Response({'success': True, 'data': data})
+
+
+class StaticQuestionDuplicateView(NoStoreQuizAPIView):
+    authentication_classes = [LMSJWTAuthentication]
+    permission_classes = [IsInstructor | IsAdmin]
+
+    def post(self, request, question_id):
+        data = QuizService.duplicate_static_question(request.user.role, request.user.user_id,
+            request.user.instructor_id, question_id, request.data.get('question_text'))
+        return Response({'success': True, 'data': data}, status=201)
 
 
 class CodingProblemCloneView(NoStoreQuizAPIView):

@@ -65,28 +65,27 @@ export function titleCase(value) {
   return displayLabel(value)
 }
 
+const dateFormatter = new Intl.DateTimeFormat('en-IN', {day:'2-digit',month:'short',year:'numeric'})
+const dateTimeFormatter = new Intl.DateTimeFormat('en-IN', {day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})
+const numberFormatter = new Intl.NumberFormat('en-IN', {maximumFractionDigits:2})
+
 export function formatDate(value) {
   if (!value) return '—'
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return String(value)
-  return new Intl.DateTimeFormat('en-IN', {
-    day: '2-digit', month: 'short', year: 'numeric',
-  }).format(d)
+  return dateFormatter.format(d)
 }
 
 export function formatDateTime(value) {
   if (!value) return '—'
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return String(value)
-  return new Intl.DateTimeFormat('en-IN', {
-    day: '2-digit', month: 'short', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  }).format(d)
+  return dateTimeFormatter.format(d)
 }
 
 export function compactNumber(value) {
   if (value === null || value === undefined) return '—'
-  return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(Number(value))
+  return numberFormatter.format(Number(value))
 }
 
 export function percent(value) {

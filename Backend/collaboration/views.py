@@ -12,10 +12,26 @@ class CommunityView(APIView):
 
     def get(self, request, offering_id):
         return success_response(data={
-            'posts': svc.post_list(request.user, offering_id),
+            **svc.post_overview(request.user, offering_id),
             'study_items': svc.item_list(request.user, offering_id),
             'teams': svc.list_teams(request.user, offering_id),
         })
+
+
+class TopicPageView(APIView):
+    authentication_classes = [LMSJWTAuthentication]
+    permission_classes = [IsStudent | IsInstructor | IsAdmin]
+
+    def get(self, request, offering_id):
+        return success_response(data=svc.topic_page(request.user, offering_id, request.query_params.get('before')))
+
+
+class ThreadPageView(APIView):
+    authentication_classes = [LMSJWTAuthentication]
+    permission_classes = [IsStudent | IsInstructor | IsAdmin]
+
+    def get(self, request, offering_id, post_id):
+        return success_response(data=svc.thread_page(request.user, offering_id, post_id, request.query_params.get('after')))
 
 
 class PostsView(APIView):

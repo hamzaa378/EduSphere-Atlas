@@ -22,6 +22,12 @@ class CoursePathView(PrivateLearningView):
         return success_response(data=svc.path(request.user, offering_id))
 
 
+class DeliveryReadinessView(PrivateLearningView):
+    permission_classes = [IsInstructor | IsAdmin]
+    def get(self, request, offering_id):
+        return success_response(data=svc.delivery_readiness(request.user, offering_id))
+
+
 class LearningPathCopyView(PrivateLearningView):
     permission_classes = [IsInstructor]
     def post(self, request, offering_id):

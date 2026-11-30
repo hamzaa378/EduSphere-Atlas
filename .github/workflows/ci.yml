@@ -26,6 +26,6 @@ jobs:
           cache: npm
           cache-dependency-path: Frontend/package-lock.json
       - run: npm ci --include=optional
-      - run: node --test ./*.test.mjs src/utils/*.test.mjs
+      - run: node --test ./*.test.mjs src/utils/*.test.mjs src/services/*.test.mjs
       - run: node validate_vue.mjs
       - run: npm run build

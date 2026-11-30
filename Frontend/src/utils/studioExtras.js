@@ -7,11 +7,15 @@ export function setStudioPreference(key, value) {
 }
 const escapeIcs = value => String(value ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;')
 function utcValue(date) { return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z') }
-export function workloadByDay(events, start = new Date(), count = 7) {
-  const from = new Date(start.getFullYear(), start.getMonth(), start.getDate())
-  const keys = Array.from({length: count}, (_, i) => { const d = new Date(from); d.setDate(d.getDate() + i); return {key: `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`, label: d.toLocaleDateString('en', {weekday:'short'}), count:0} })
-  const match = new Map(keys.map(d => [d.key, d]))
-  for (const event of events) { const d = new Date(event.at); if (!Number.isFinite(d.getTime())) continue; const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; const row = match.get(key); if (row) row.count++ }
+export function workloadByDay(events, start = new Date(), count = 7, timezone = undefined) {
+  if(!Number.isFinite(start.getTime())||!Number.isInteger(count)||count<1||count>90)return []
+  const formatter=new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'})
+  const dayKey=date=>{const p=formatter.formatToParts(date);return ['year','month','day'].map(t=>p.find(x=>x.type===t).value).join('-')}
+  const from=new Date(`${dayKey(start)}T12:00:00Z`)
+  const weekday=new Intl.DateTimeFormat('en',{timeZone:'UTC',weekday:'short'})
+  const keys=Array.from({length:count},(_,i)=>{const d=new Date(from);d.setUTCDate(d.getUTCDate()+i);return {key:d.toISOString().slice(0,10),label:weekday.format(d),count:0}})
+  const match=new Map(keys.map(d=>[d.key,d]))
+  for(const event of events){const d=new Date(event.at);if(!Number.isFinite(d.getTime()))continue;const key=event.all_day?String(event.at).slice(0,10):dayKey(d);const row=match.get(key);if(row)row.count++}
   return keys
 }
 export function buildIcs(events, name = 'EduSphere deadlines', options = {}) {

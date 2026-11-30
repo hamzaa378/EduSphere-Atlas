@@ -178,17 +178,23 @@ class AssignmentWorkflow:
 
     @staticmethod
     def import_csv(assignment_id, instructor_id, csv_text):
-        if not isinstance(csv_text, str) or len(csv_text) > 65536 or '\x00' in csv_text:
+        if not isinstance(csv_text, str) or '\x00' in csv_text:
             raise ValidationError('CSV must be UTF-8 text under 64 KiB.')
         try:
-            reader = csv.DictReader(io.StringIO(csv_text, newline=''), strict=True)
+            size = len(csv_text.encode('utf-8'))
+        except UnicodeError as exc:
+            raise ValidationError('CSV contains invalid Unicode.') from exc
+        if size > 65536:
+            raise ValidationError('CSV must be UTF-8 text under 64 KiB.')
+        try:
+            reader = csv.DictReader(io.StringIO(csv_text.removeprefix('\ufeff'), newline=''), strict=True)
             fields = reader.fieldnames or []
             if len(fields) != len(set(fields)) or not {'submission_id','feedback'} <= set(fields) or set(fields) - {'submission_id','student_id','submission_version','submitted_at','practice_marks','feedback','rubric_total'}:
                 raise ValidationError('CSV requires submission_id,feedback and optional practice_marks columns.')
             rows = []
             for item in reader:
-                if None in item:
-                    raise ValidationError('CSV row has extra columns.')
+                if None in item or any(value is None for value in item.values()):
+                    raise ValidationError('CSV row has missing or extra columns.')
                 parsed = {'submission_id': item['submission_id'], 'feedback': item['feedback']}
                 if 'practice_marks' in item and item['practice_marks'] not in (None,''):
                     parsed['practice_marks'] = item['practice_marks']

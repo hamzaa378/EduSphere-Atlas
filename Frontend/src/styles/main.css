@@ -908,7 +908,7 @@ kbd { font-family: inherit; font-size: 10px; font-weight: 700; color: #87919f; b
 @media(max-width:1100px) { .atlas-course-hero {grid-template-columns:1fr;} .atlas-hero-aside {border-left:0;border-top:1px solid rgba(230,255,237,.11);} .atlas-metrics {grid-template-columns:repeat(4,minmax(0,1fr));} }
 @media(max-width:700px) { .atlas-hero-main {padding:25px;} .atlas-hero-aside {padding:23px;} .atlas-metrics {grid-template-columns:repeat(2,minmax(0,1fr));} .atlas-course-notice {align-items:start;flex-wrap:wrap;} .atlas-course-notice button {margin-left:49px;} .atlas-retry-banner {align-items:flex-start;flex-direction:column;} .atlas-workspace-tabs {flex-wrap:nowrap!important;overflow-x:auto!important;scrollbar-width:thin;} .atlas-workspace-tabs .tab {flex-shrink:0;} .studio-page .section-card {padding:17px;} }
 @media(max-width:420px) { .atlas-hero-symbol {display:none;} .atlas-hero-main h1 {font-size:29px;} .atlas-hero-actions {flex-direction:column;} .atlas-hero-actions button {width:100%;} .atlas-tab-count {display:none;} }
-@media(prefers-reduced-motion:reduce) { .atlas-hero-actions button,.studio-page .studio-course-card,.studio-sidebar {transition:none!important;transform:none!important;} }
+@media(prefers-reduced-motion:reduce) { .atlas-hero-actions button,.studio-page .studio-course-card {transition:none!important;transform:none!important;} .studio-sidebar{transition:none!important;} }
 
 /* Instructor grading console: clear distinction between practice and official scores. */
 .atlas-practice-explainer {display:flex;gap:13px;align-items:center;padding:15px 18px;margin-bottom:16px;border-radius:15px;background:#eef8ed;border:1px solid #d6ead9;color:#315c42;}
@@ -963,3 +963,30 @@ kbd { font-family: inherit; font-size: 10px; font-weight: 700; color: #87919f; b
 
 .p24-ide-starters{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:8px 12px;background:#19293b;color:#eef7fa}.p24-ide-starters label{display:flex;align-items:center;gap:8px;font-size:.85rem}.p24-ide-starters select{max-width:190px}.p24-ide-starters .ide-output-info{margin:0;font-size:.76rem}
 @media(max-width:650px){.p24-ide-starters{flex-direction:column;align-items:stretch}.p24-ide-starters label{justify-content:space-between}}
+
+/* Preview 5D: shared responsive and keyboard-accessible surfaces. */
+.atlas-native-dialog{margin:auto;max-height:calc(100dvh - 32px);max-width:calc(100vw - 32px);overflow:auto;color:var(--ink)}
+.atlas-native-dialog::backdrop{background:rgba(15,23,42,.58)}
+.atlas-native-dialog .dialog-actions{flex-wrap:wrap}
+:root[data-edusphere-theme="dark"] .atlas-native-dialog{background:#1c2b31;color:#e8f0ed;border-color:#344b51}
+:root[data-edusphere-theme="dark"] .atlas-native-dialog p{color:#c9d9d6}
+.atlas-table-filter{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 200px}
+.atlas-table-filter input{min-width:0;flex:1}
+.atlas-course-panel{min-width:0;display:grid;gap:16px}
+.atlas-drawer-close{align-self:flex-end;background:transparent;color:inherit;border:1px solid #94a3b8;border-radius:8px;padding:8px 12px;margin-bottom:8px}
+.studio-command-caption{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.studio-command-caption [role="status"]{margin-inline-start:auto}
+@media(max-width:800px){
+ .studio-sidebar:not(.sidebar-open){visibility:hidden;pointer-events:none}
+ .studio-sidebar.sidebar-open{visibility:visible}
+ .studio-search-launch .atlas-search-glyph{display:block;flex:none;text-align:center}
+ .studio-topbar{height:auto;min-height:58px;flex-wrap:wrap;padding-block:8px}
+ .studio-page-label{flex:1 1 110px}
+ .studio-header-actions{flex-wrap:wrap;justify-content:flex-end}
+ .table-tools{flex-wrap:wrap}
+ .table-tools-right{flex-wrap:wrap}
+ .atlas-workspace-tabs{flex-wrap:nowrap!important;overflow-x:auto!important;scrollbar-width:thin}
+ .atlas-workspace-tabs .tab{flex-shrink:0}
+}
+
+.atlas-hero-actions{flex-wrap:wrap}

@@ -1,6 +1,8 @@
 <script setup>
-import { reactive, ref, watch, onUnmounted } from 'vue'
+import { computed, reactive, ref, watch, onUnmounted } from 'vue'
+import { filterActivities } from '../../utils/lmsActivityFilters.js'
 import SectionCard from '../SectionCard.vue'
+import QuizAuthoringLayout from './QuizAuthoringLayout.vue'
 import QuizReadinessReport from './QuizReadinessReport.vue'
 import { getAuthEpoch } from '../../services/http.js'
 import { auth } from '../../stores/auth.js'
@@ -11,12 +13,15 @@ import ConfirmDialog from '../ConfirmDialog.vue'
 import { api } from '../../services/api.js'
 import { toast } from '../../stores/toast.js'
 const props=defineProps({quizzes:{type:Array,default:()=>[]},quizComponents:{type:Array,default:()=>[]},offeringId:{type:Number,required:true},isInstructor:Boolean,isStudent:Boolean,canCreate:{type:Boolean,default:true},createBlockedMessage:{type:String,default:''}})
+const activityKind=ref('ALL'),activitySearch=ref('')
+const filteredQuizzes=computed(()=>filterActivities(props.quizzes,{kind:activityKind.value,query:activitySearch.value,titleKey:'quiz_title'}))
 const emit=defineEmits(['refresh'])
 const creating=ref(false), visibilityBusy=ref(false), confirm=reactive({open:false,quiz:null,field:''})
 const practiceResults=ref([]), practiceError=ref('')
+const previewQuiz=ref(null)
 const auditReport=ref(null),auditError=ref(''),auditBusy=ref(false)
 let auditGeneration=0
-function clearAudit(){auditGeneration++;auditReport.value=null;auditError.value='';auditBusy.value=false}
+function clearAudit(){previewQuiz.value=null;auditGeneration++;auditReport.value=null;auditError.value='';auditBusy.value=false}
 async function inspectQuiz(q){
   clearAudit();const ticket=auditGeneration,epoch=getAuthEpoch(),offering=props.offeringId
   const current=()=>ticket===auditGeneration&&epoch===getAuthEpoch()&&offering===props.offeringId
@@ -95,15 +100,17 @@ async function applyVisibility(){const q=confirm.quiz,field=confirm.field;confir
   </SectionCard>
 
   <SectionCard title="Quizzes">
-    <DataTable :rows="quizzes" :columns="[{key:'quiz_title',label:'Quiz'},{key:'is_practice',label:'Type'},{key:'open_at',label:'Open'},{key:'close_at',label:'Close'},{key:'duration_minutes',label:'Minutes'},{key:'max_attempts',label:'Attempts'},{key:'randomize_questions',label:'Random order'},{key:'question_draw_count',label:'Draw count'},{key:'allow_mark_view',label:'Marks visible'},{key:'allow_answer_review',label:'Review visible'}]">
+    <div class="form-grid form-grid-3"><label class="field">Find quiz<input v-model="activitySearch" type="search" class="input" /></label><label class="field">Assessment type<select v-model="activityKind" class="select"><option value="ALL">All</option><option value="PRACTICE">Practice</option><option value="GRADED">Graded</option></select></label></div><p class="help" role="status">{{filteredQuizzes.length}} of {{quizzes.length}} quizzes</p>
+    <DataTable :rows="filteredQuizzes" :searchable="false" :columns="[{key:'quiz_title',label:'Quiz'},{key:'is_practice',label:'Type'},{key:'open_at',label:'Open'},{key:'close_at',label:'Close'},{key:'duration_minutes',label:'Minutes'},{key:'max_attempts',label:'Attempts'},{key:'randomize_questions',label:'Random order'},{key:'question_draw_count',label:'Draw count'},{key:'allow_mark_view',label:'Marks visible'},{key:'allow_answer_review',label:'Review visible'}]">
       <template #cell-randomize_questions="{value}">{{value==='Y'?'Per attempt':'Instructor order'}}</template>
       <template #cell-is_practice="{value}">{{value==='Y'?'Practice':'Graded'}}</template>
       <template #cell-allow_mark_view="{value}"><StatusBadge :value="value" /></template><template #cell-allow_answer_review="{value}"><StatusBadge :value="value" /></template>
-      <template #actions="{row}"><RouterLink v-if="isStudent" class="btn btn-primary btn-sm" :to="`/student/quizzes/${row.quiz_id}`">Take quiz</RouterLink><template v-else><button class="btn btn-soft btn-sm" type="button" :disabled="auditBusy" @click="inspectQuiz(row)">Check readiness</button><RouterLink class="btn btn-soft btn-sm" :to="`/instructor/quizzes/${row.quiz_id}/grading`">Review auto grades</RouterLink><button v-if="row.is_practice==='Y'" class="btn btn-soft btn-sm" @click="openPool(row)">Manage pool</button><button class="btn btn-soft btn-sm" @click="toggleRandomization(row)">{{row.randomize_questions==='Y'?'Use fixed order':'Randomize questions'}}</button><button class="btn btn-soft btn-sm" :disabled="visibilityBusy" @click="askVisibility(row,'mark')">{{ row.allow_mark_view==='Y' ? 'Hide marks' : 'Show marks' }}</button><button class="btn btn-soft btn-sm" :disabled="visibilityBusy" @click="askVisibility(row,'review')">{{ row.allow_answer_review==='Y' ? 'Disable response review' : 'Allow response review' }}</button></template></template>
+      <template #actions="{row}"><RouterLink v-if="isStudent" class="btn btn-primary btn-sm" :to="`/student/quizzes/${row.quiz_id}`">Take quiz</RouterLink><template v-else><button class="btn btn-soft btn-sm" type="button" :disabled="auditBusy" @click="inspectQuiz(row)">Check readiness</button><button class="btn btn-soft btn-sm" type="button" @click="previewQuiz=row.quiz_id">Preview layout</button><RouterLink class="btn btn-soft btn-sm" :to="`/instructor/quizzes/${row.quiz_id}/grading`">Review auto grades</RouterLink><button v-if="row.is_practice==='Y'" class="btn btn-soft btn-sm" @click="openPool(row)">Manage pool</button><button class="btn btn-soft btn-sm" @click="toggleRandomization(row)">{{row.randomize_questions==='Y'?'Use fixed order':'Randomize questions'}}</button><button class="btn btn-soft btn-sm" :disabled="visibilityBusy" @click="askVisibility(row,'mark')">{{ row.allow_mark_view==='Y' ? 'Hide marks' : 'Show marks' }}</button><button class="btn btn-soft btn-sm" :disabled="visibilityBusy" @click="askVisibility(row,'review')">{{ row.allow_answer_review==='Y' ? 'Disable response review' : 'Allow response review' }}</button></template></template>
     </DataTable>
   </SectionCard>
   <p v-if="!isStudent && auditError" class="notice notice-error" role="alert">{{auditError}}</p>
   <p v-if="!isStudent && auditBusy" role="status">Checking assessment…</p>
+  <template v-if="!isStudent && previewQuiz"><button class="btn btn-secondary" type="button" @click="previewQuiz=null">Close layout</button><QuizAuthoringLayout :key="previewQuiz" :quiz-id="previewQuiz"/></template>
   <QuizReadinessReport v-if="!isStudent && auditReport" :key="auditReport.quiz_id" :report="auditReport" />
   <SectionCard v-if="isInstructor && (poolState || poolError || poolBusy)" title="Practice question pool manager" subtitle="The pool size is the number of attached questions. You choose how many each attempt receives; the server draws a fresh set and freezes it for that attempt.">
     <p v-if="poolError" class="notice notice-error" role="alert">{{poolError}}</p>

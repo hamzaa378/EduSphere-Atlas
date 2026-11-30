@@ -39,3 +39,35 @@ Independent packaging-environment results (Python 3.13.5, Node 22.16.0):
 - No production security, Docker isolation, fresh Oracle installation, concurrency or live write certification is claimed. The existing license notice remains unchanged; review redistribution rights before making the repository public.
 
 `SOURCE_SHA256.txt` records every packaged file except itself, using relative paths and SHA-256. Keep it as a release snapshot, regenerate it when editing the source. The ZIP's external SHA-256 is separate.
+
+## Preview 4B assignment review and gradebook
+
+See [Preview 4B](PREVIEW_4B.md) for implementation boundaries, regression counts and remaining limitations. The original Preview 4A ZIP and all 705 source hashes were verified. No SQL or Docker judge changes. New tests expand existing rubric coverage; source checks do not replace native/live acceptance.
+
+## Preview 4D programming assessment authoring
+
+See [Preview 4D](PREVIEW_4D.md) for implementation and verification boundaries. All 717 Preview 4C baseline source hashes verified. Portable gates: 1,085 backend executions, 511 frontend tests, 112 Vue SFC compilations, six installer checks. Database and judge source unchanged.
+
+## Preview 4E Web Studio
+
+See [Preview 4E](PREVIEW_4E.md). The 722 Preview 4D source hashes and external ZIP checksum matched. Portable gate: 1,085 backend executions, 523 frontend tests, 112 Vue SFCs, six installer checks. No backend, database, or judge source changes.
+
+## Preview 5A faculty and student workspaces
+
+See [Preview 5A](PREVIEW_5A.md). The 725 Preview 4E source hashes and external ZIP checksum matched. Portable gate: 1,091 backend executions, 537 frontend tests, 112 Vue SFCs, six installer checks. Existing database and Docker judge sources unchanged. Full production build and native/live verification deferred until the consolidated Preview 5 milestone.
+
+## Preview 5B collaborative learning
+
+See [Preview 5B](PREVIEW_5B.md). All 729 Preview 5A hashes matched. Portable gate: 1,113 backend executions, 545 frontend tests, 112 Vue SFCs, six installer checks. Database and Docker judge source unchanged; consolidated production build and live integration remain deferred.
+
+## Preview 5C academic analytics and optimization
+
+See [Preview 5C](PREVIEW_5C.md). All 732 Preview 5B source hashes matched. Portable gate: 1,136 backend executions, 551 frontend tests, 113 Vue SFCs and six installer checks. Database and Docker judge sources unchanged. Native Oracle query plans and production/browser performance remain unverified.
+
+## Preview 5D UI, accessibility and performance consolidation
+
+See [Preview 5D](PREVIEW_5D.md). All 739 Preview 5C source hashes matched. Portable gate: 1,140 backend executions, 561 frontend tests, 114 Vue SFCs and six installer checks. Database installation/migrations and Docker judge sources remain unchanged. The full production build, native Oracle and browser acceptance are deferred to the consolidated Preview 5 gate.
+
+## Preview 5 consolidated GitHub distribution
+
+See [consolidated Windows evidence and limitations](PREVIEW_5_CONSOLIDATED.md). This source release changes documentation only and regenerates the source manifest. Live sign-in/tab smoke checks are user-reported; exhaustive acceptance and owner audit are pending.

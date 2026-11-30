@@ -1,5 +1,7 @@
 <script setup>
 import {computed,onMounted,onUnmounted,ref,watch,nextTick} from 'vue'
+import { snapshotExamples, exampleVerdict } from '../utils/studioExampleBatch.js'
+import { getAuthEpoch } from '../services/http.js'
 import StudioProjectEditor from '../components/StudioProjectEditor.vue'
 import { useWorkspaceFullscreen } from '../utils/workspaceFullscreen.js'
 import {api} from '../services/api.js'
@@ -10,7 +12,7 @@ import {createSourceZip} from '../utils/zipStore.js'
 import {compilerSourceZip} from '../utils/compilerExport.js'
 import {RUNTIME_LIBRARY_GUIDE, libraryProbe} from '../utils/languageLibraries.js'
 import {colorizeWebCode} from '../utils/codeColorizer.js'
-import {parseCompilerDiagnostics,outputsMatch} from '../utils/compilerDiagnostics.js'
+import {parseCompilerDiagnostics} from '../utils/compilerDiagnostics.js'
 import {editCodeWithKey} from '../utils/editorIndent.js'
 import {stripTrailingWhitespace} from '../utils/sourceCleanup.js'
 import {codingStarter,starterKinds} from '../utils/phase24CodingStarters.js'
@@ -20,6 +22,7 @@ import {buildPreviewSource,buildExportHtml} from '../utils/webStudio.js'
 import {EXTRA_WEB_MODES,EXTRA_WEB_SOURCES,renderMarkdownPreview,MARKDOWN_PREVIEW_CSS,formatJsonSource} from '../utils/phase34SourceModes.js'
 import {replaceLiteral,lineOffset} from '../utils/phase25CodeTools.js'
 import {assembleWebFiles,validateWebFiles} from '../utils/studioWorkspace.js'
+import {changeWebFile,searchWebProject,replaceWebProject,validateLocalSuite,exportLocalSuite,importLocalSuite,studioRequestGate} from '../utils/studioProjectTools.js'
 
 // Web Studio is a scratch workspace: nothing is saved to Oracle or submitted.
 // Console languages run via the existing authenticated, throttled Docker judge.
@@ -61,6 +64,10 @@ const source=computed({get:()=>sourceByLanguage.value[language.value]||'',set:v=
 const helperFiles=computed({get:()=>helpersByLanguage.value[language.value]||'{}',set:v=>helpersByLanguage.value={...helpersByLanguage.value,[language.value]:v}})
 const stdin=ref('')
 const runtimeProfile=ref('standard')
+const ownerEpoch=getAuthEpoch()
+let runGeneration=0
+const requestCurrent=()=>studioRequestGate(getAuthEpoch,()=>runGeneration)
+const runContext=(operation)=>({language:language.value,profile:runtimeProfile.value,operation})
 function cleanActiveSource(){
  try{
   const before=kind.value==='console'?source.value:webDraft.value
@@ -79,16 +86,18 @@ const currentLibraries=computed(()=>RUNTIME_LIBRARY_GUIDE[language.value]||{stan
 watch(language,()=>{if(language.value!=='python' && runtimeProfile.value==='data-science')runtimeProfile.value='standard'})
 const libraryBusy=ref(false)
 async function checkInstalledLibraries(){
- if(busy.value||libraryBusy.value||testBusy.value)return
- libraryBusy.value=true;problem.value='';result.value=null;trace.value=null
+ if(busy.value||libraryBusy.value||testBusy.value||kind.value!=='console'||getAuthEpoch()!==ownerEpoch)return
+ libraryBusy.value=true;problem.value='';result.value=null;trace.value=null;viewingHistoricalOutput.value=false
+ const current=requestCurrent(),context=runContext('libraries')
  try{
   // Execute a fixed, tested module probe in the same sandbox as the editor.
   // The student's source remains untouched. Any missing dependency is reported.
   const probe=libraryProbe(language.value,runtimeProfile.value)
   const response=await api.studio.run({language:language.value,code:probe,input:'',runtime_profile:runtimeProfile.value})
-  result.value=response;recordRun(response,false)
+  if(!current())return
+  result.value=response;recordRun(response,false,context)
   draftMessage.value='Dependency check completed. Your editor source was not changed.'
- }catch(error){problem.value=error?.message||'Library probe failed.';recordRun({status:'unavailable',stderr:problem.value})}
+ }catch(error){if(current()){problem.value=error?.message||'Library probe failed.';recordRun({status:'unavailable',stderr:problem.value},false,context)}}
  finally{libraryBusy.value=false}
 }
 
@@ -96,37 +105,53 @@ const busy=ref(false)
 const result=ref(null)
 const projectEditor=ref(null)
 const compilerMessages=computed(()=>parseCompilerDiagnostics(result.value?.stderr||problem.value))
-const testCases=ref([{input:'',expected:''}])
+const testCases=ref([{input:'',expected:'',comparison:'exact'}])
 const testBusy=ref(false)
 const testResults=ref([])
-function addTestCase(){if(testCases.value.length<3)testCases.value=[...testCases.value,{input:'',expected:''}]}
+const suiteJson=ref(''),suiteOpen=ref(false),suiteError=ref('')
+const suiteSummary=computed(()=>({passed:testResults.value.filter(r=>r.verdict==='pass').length,completed:testResults.value.length,total:testCases.value.length}))
+function exportSuiteToEditor(){try{suiteJson.value=exportLocalSuite(testCases.value);suiteOpen.value=true;suiteError.value=''}catch(e){suiteError.value=e.message}}
+function downloadSuite(){try{downloadFile(exportLocalSuite(testCases.value),'edusphere-local-examples.json','application/json;charset=utf-8');suiteError.value=''}catch(e){suiteError.value=e.message}}
+function applySuite(){
+ if(testBusy.value)return
+ try{const candidate=importLocalSuite(suiteJson.value);if(!window.confirm('Replace local examples with the imported suite?'))return;testCases.value=candidate;suiteError.value='';draftMessage.value='Local example suite imported. Run it again to refresh results.'}catch(e){suiteError.value=e.message}
+}
+function moveTestCase(index,delta){const to=index+delta;if(testBusy.value||to<0||to>=testCases.value.length)return;const cases=[...testCases.value];[cases[index],cases[to]]=[cases[to],cases[index]];testCases.value=cases}
+
+function addTestCase(){if(testCases.value.length<3)testCases.value=[...testCases.value,{input:'',expected:'',comparison:'exact'}]}
 function removeTestCase(index){if(testCases.value.length>1)testCases.value=testCases.value.filter((_,i)=>i!==index)}
+let examplesGeneration=0
 async function runLocalTests(){
- if(busy.value||testBusy.value||libraryBusy.value||kind.value!=='console')return
+ if(busy.value||testBusy.value||libraryBusy.value||kind.value!=='console'||getAuthEpoch()!==ownerEpoch)return
  testBusy.value=true;testResults.value=[];problem.value=''
+ const ticket=++examplesGeneration,epoch=getAuthEpoch(),runLanguage=language.value,profile=runtimeProfile.value
+ const current=()=>ticket===examplesGeneration&&epoch===getAuthEpoch()
  try{
-   const code=singleFile.value?source.value:encodeProject(language.value,source.value,helperFiles.value)
-   for(let i=0;i<testCases.value.length;i++){
-     const test=testCases.value[i]
-     if(new TextEncoder().encode(test.input).length>4096)throw new Error(`Test ${i+1} input exceeds 4096 bytes.`)
-     const response=await api.studio.run({language:language.value,code,input:test.input,runtime_profile:runtimeProfile.value})
+   const code=singleFile.value?source.value:encodeProject(runLanguage,source.value,helperFiles.value)
+   const examples=snapshotExamples(testCases.value)
+   for(let i=0;i<examples.length;i++){
+     if(!current())break
+     const test=examples[i]
+     const response=await api.studio.run({language:runLanguage,code,input:test.input,runtime_profile:profile})
+     if(!current())break
      const status=response?.status||'unavailable'
-     const verdict=status==='success'?(outputsMatch(response.stdout,test.expected)?'pass':'mismatch'):'execution-error'
+     const verdict=exampleVerdict(response,test)
      testResults.value=[...testResults.value,{index:i+1,verdict,status,stdout:String(response?.stdout||'').slice(0,1500),stderr:String(response?.stderr||'').slice(0,1500)}]
-     recordRun(response,false)
+     recordRun(response,false,{language:runLanguage,profile,operation:`example ${i+1}`})
      if(status==='unavailable')break
    }
- }catch(e){problem.value=e.message||'Local tests failed.'}
+ }catch(e){if(current())problem.value=e.message||'Local tests failed.'}
  finally{testBusy.value=false}
 }
-watch([sourceByLanguage,helpersByLanguage,language,fileMode,runtimeProfile],()=>{testResults.value=[]})
+watch([sourceByLanguage,helpersByLanguage,language,fileMode,runtimeProfile,kind,testCases],()=>{examplesGeneration++;testResults.value=[]},{deep:true,flush:'sync'})
+onUnmounted(()=>{examplesGeneration++;runGeneration++})
 const problem=ref('')
 const trace=ref(null)
 // Phase 12: bounded, in-memory execution history. Never stores student source or API tokens.
 const runHistory=ref([])
 const viewingHistoricalOutput=ref(false)
-function recordRun(response, isDebug=false){
-  const entry={id:`${Date.now()}-${Math.random().toString(16).slice(2)}`,time:Date.now(),language:language.value,
+function recordRun(response, isDebug=false,context=runContext(isDebug?'debug':'run')){
+  const entry={id:`${Date.now()}-${Math.random().toString(16).slice(2)}`,time:Date.now(),...context,
     status:String(response?.status||'unavailable').slice(0,40),
     stdout:String(response?.stdout||'').slice(0,8000),stderr:String(response?.stderr||'').slice(0,8000),
     exit_code:response?.exit_code??null,execution_time_ms:response?.execution_time_ms??null,debug:isDebug}
@@ -143,17 +168,19 @@ async function copyRunOutput(){
   }catch{draftMessage.value='Clipboard unavailable. You can select and copy output directly.'}
 }
 const singleFile=computed(()=>fileMode.value==='single')
-watch([language,kind,fileMode],()=>{result.value=null;problem.value='';trace.value=null})
+watch([sourceByLanguage,helpersByLanguage,language,kind,fileMode,runtimeProfile,stdin],()=>{runGeneration++;result.value=null;problem.value='';trace.value=null;viewingHistoricalOutput.value=false},{deep:true,flush:'sync'})
 async function compileAndRun(debug=false,breakpoints={}){
- if(busy.value||libraryBusy.value||testBusy.value)return
+ if(busy.value||libraryBusy.value||testBusy.value||kind.value!=='console'||getAuthEpoch()!==ownerEpoch)return
  busy.value=true;result.value=null;problem.value='';trace.value=null;viewingHistoricalOutput.value=false
+ const current=requestCurrent(),context=runContext(debug?'debug':'run')
  try{
   const code=singleFile.value?source.value:encodeProject(language.value,source.value,helperFiles.value)
   const response=await api.studio.run({language:language.value,code,input:stdin.value,debug,breakpoints:debug?breakpoints:{},runtime_profile:runtimeProfile.value})
+  if(!current())return
   result.value=response
-  recordRun(response,debug)
+  recordRun(response,debug,context)
   if(debug)trace.value=response
- }catch(error){problem.value=error?.message||'The compiler could not be reached.';recordRun({status:'unavailable',stderr:problem.value},debug)}
+ }catch(error){if(current()){problem.value=error?.message||'The compiler could not be reached.';recordRun({status:'unavailable',stderr:problem.value},debug,context)}}
  finally{busy.value=false}
 }
 
@@ -221,7 +248,7 @@ const webSingle=computed({
  set:value=>singleWebSources.value={...singleWebSources.value,[singleWebType.value]:value},
 })
 const selectedWebMode=computed(()=>webSingleModes.find(x=>x.id===singleWebType.value)||webSingleModes[0])
-const canPreviewWeb=computed(()=>singleFile.value?selectedWebMode.value.preview:(['vanilla','docs-static'].includes(currentPreset.value) || (currentPreset.value==='custom'&&!assembleWebFiles(webFiles.value).uncompiled.length)))
+const canPreviewWeb=computed(()=>{if(singleFile.value)return selectedWebMode.value.preview;try{validateWebFiles(webFiles.value);return ['vanilla','docs-static'].includes(currentPreset.value)||(currentPreset.value==='custom'&&!assembleWebFiles(webFiles.value).uncompiled.length)}catch{return false}})
 const auxiliaryFileActive=computed(()=>kind.value==='web'&&!singleFile.value&&/\.(?:md|yaml|yml|xml|sql|graphql|gql|toml)$/.test(activeWeb.value))
 
 const webFiles=ref({
@@ -311,6 +338,23 @@ async function copyBrowserOutput(){
 function clearBrowserOutput(){logs.value=[];draftMessage.value='Browser console cleared; the preview remains loaded.'}
 
 const newWebName=ref('')
+const projectFind=ref(''),projectReplace=ref(''),projectMatchCase=ref(false),projectToolsMessage=ref('')
+const projectSearch=computed(()=>{
+ if(kind.value!=='web'||singleFile.value||!projectFind.value)return {matches:[],error:''}
+ try{return {matches:searchWebProject(webFiles.value,projectFind.value,{caseSensitive:projectMatchCase.value}),error:''}}catch(e){return {matches:[],error:e.message}}
+})
+function changeActiveWebFile(copy=false){
+ try{const name=newWebName.value.trim(),candidate=changeWebFile(webFiles.value,activeWeb.value,name,{copy});if(!copy&&!window.confirm('Rename this file? References inside source files will not be rewritten.'))return;webFiles.value=candidate;activeWeb.value=name;newWebName.value='';webError.value='';projectToolsMessage.value=copy?'File duplicated.':'File renamed; review references to the original name.'}catch(e){webError.value=e.message}
+}
+async function openProjectMatch(match){
+ if(!Object.hasOwn(webFiles.value,match.file))return
+ activeWeb.value=match.file;viewMode.value='editor';await nextTick();const input=webInput.value
+ if(input){input.focus();input.setSelectionRange(match.start,match.end);webCaret.value=match.start;input.scrollTop=Math.max(0,(match.line-4)*21);syncHighlight({target:input})}
+}
+function applyProjectReplacement(){
+ try{const plan=replaceWebProject(webFiles.value,projectFind.value,projectReplace.value,{caseSensitive:projectMatchCase.value});if(!plan.count)return;if(!window.confirm(`Replace ${plan.count} matches across ${plan.fileCount} files? This changes scratch source only.`))return;webFiles.value=plan.files;projectToolsMessage.value=`Replaced ${plan.count} matches across ${plan.fileCount} files.`;webError.value=''}catch(e){webError.value=e.message}
+}
+
 const webError=ref('')
 const webTokens=computed(()=>colorizeWebCode(webDraft.value,webFileLanguage.value))
 const webFileLanguage=computed(()=>{
@@ -355,6 +399,8 @@ const frame=ref(null)
 const previewToken=ref('')
 const logs=ref([])
 const previewWarning=ref('')
+let webGeneration=0
+watch([webFiles,singleWebSources,singleWebType,kind,fileMode,currentPreset],()=>{webGeneration++;preview.value='';previewToken.value='';logs.value=[];previewWarning.value=''},{deep:true,flush:'sync'})
 function makeWebContent(){
  if(singleFile.value){
   if(singleWebType.value==='html')return {html:webSingle.value,css:'',js:''}
@@ -404,7 +450,8 @@ function exportFile(){
      'This project requires a trusted local framework build. It does not execute in the EduSphere iframe.\n')+
      (buildCommand.value?'\nLocal build steps (install Node.js first):\n'+buildCommand.value+'\n':'\nCheck framework-specific CLI/scaffolding requirements before running.\n')+
      '\nReview all source and dependencies before running anything locally. No .env secrets are exported.\n'
-    downloadFile(createSourceZip({...webFiles.value,'README.md':readme}),'edusphere-web-project.zip','application/zip')
+    const readmeName=Object.keys(webFiles.value).some(name=>name.toLowerCase()==='readme.md')?null:'README.md'
+    downloadFile(createSourceZip({...webFiles.value,...(readmeName?{[readmeName]:readme}:{})}),'edusphere-web-project.zip','application/zip')
    }else{
     const payload=singleWebType.value==='html'?buildExportHtml(makeWebContent()):webSingle.value
     downloadFile(payload,`web-studio.${selectedWebMode.value.ext}`)
@@ -422,10 +469,15 @@ function exportFile(){
 async function importWeb(event){
  const file=event.target.files?.[0]
  if(!file)return
+ if(getAuthEpoch()!==ownerEpoch){event.target.value='';return}
  webError.value=''
+ webGeneration++
+ const current=studioRequestGate(getAuthEpoch,()=>webGeneration)
  try{
-  if(file.size>130000)throw new Error('Import exceeds 130 KB.')
+  if(file.size>(singleFile.value?130000:800000))throw new Error('Import exceeds the selected workspace size limit.')
   const text=await file.text()
+  if(!current()||kind.value!=='web')return
+  if(!window.confirm('Replace current scratch source with this import? Export existing work first if needed.'))return
   if(singleFile.value){
    if(text.length>40000)throw new Error('Single-file source exceeds 40,000 characters.')
    const extension=file.name.toLowerCase().split('.').at(-1)
@@ -440,7 +492,7 @@ async function importWeb(event){
    webFiles.value={...document.files};activeWeb.value='index.html';currentPreset.value='custom';webNote.value='Imported source-only project. Only runnable HTML/CSS/JS can preview.'
   }
   preview.value='';logs.value=[]
- }catch(error){webError.value=error?.message||'Project import failed.'}
+ }catch(error){if(current())webError.value=error?.message||'Project import failed.'}
  finally{event.target.value=''}
 }
 function webKey(event){
@@ -475,25 +527,31 @@ const draftMessage=ref('')
 const savedStudioDraft=ref(null)
 const studioDraftKey=computed(()=>draftKey({username:auth.state.user?.username,role:auth.state.user?.role,kind:'studio'}))
 let studioSaveTimer=null,studioPending=null
+const initialStudioKey=studioDraftKey.value
+const studioOwnerCurrent=()=>!!initialStudioKey&&studioDraftKey.value===initialStudioKey&&getAuthEpoch()===ownerEpoch
+function cancelStudioSave(){if(studioSaveTimer)clearTimeout(studioSaveTimer);studioSaveTimer=null;studioPending=null}
+watch(studioDraftKey,()=>{cancelStudioSave();savedStudioDraft.value=null;runHistory.value=[];runGeneration++;examplesGeneration++;webGeneration++;result.value=null;testResults.value=[];trace.value=null;preview.value='';previewToken.value='';logs.value=[]},{flush:'sync'})
 function snapshotStudio(){
- if(!studioDraftKey.value)return null
- return {key:studioDraftKey.value,label:'EduSphere Code Studio',data:{
+ if(!studioOwnerCurrent())return null
+ return {key:initialStudioKey,label:'EduSphere Code Studio',device:deviceDrafts.value,data:{
   kind:kind.value,fileMode:fileMode.value,language:language.value,
   sourceByLanguage:{...sourceByLanguage.value},helpersByLanguage:{...helpersByLanguage.value},
-  stdin:stdin.value,runtimeProfile:runtimeProfile.value,
+  stdin:stdin.value,runtimeProfile:runtimeProfile.value,testCases:validateLocalSuite(testCases.value),
   singleWebType:singleWebType.value,singleWebSources:{...singleWebSources.value},
   webFiles:{...webFiles.value},activeWeb:activeWeb.value,
   currentPreset:currentPreset.value,chosenPreset:chosenPreset.value,angularVersion:angularVersion.value,
  }}
 }
-function persistStudio(snapshot,device=deviceDrafts.value){
- if(!snapshot)return
+function persistStudio(snapshot,device=snapshot?.device){
+ if(!snapshot||!studioOwnerCurrent()||savedStudioDraft.value)return
  const result=saveDraft(snapshot.key,snapshot.data,{device,label:snapshot.label})
  draftMessage.value=result.ok?(result.mode==='device'?'Saved on this device':'Saved in this tab'):`Draft save failed: ${result.reason}`
  if(result.ok)savedStudioDraft.value=null
 }
 function queueStudioDraft(){
- const next=snapshotStudio()
+ if(savedStudioDraft.value){draftMessage.value='Saved scratch project protected. Restore or discard it before autosaving.';return}
+ let next
+ try{next=snapshotStudio()}catch(e){cancelStudioSave();draftMessage.value=`Draft save paused: ${e.message}`;return}
  if(!next)return
  studioPending=next
  draftMessage.value='Saving scratch work…'
@@ -505,10 +563,13 @@ function flushStudioDraft(){
  studioSaveTimer=null
  if(studioPending){const pending=studioPending;studioPending=null;persistStudio(pending)}
 }
-function saveStudioNow(){flushStudioDraft();persistStudio(snapshotStudio())}
+function saveStudioNow(){
+ if(savedStudioDraft.value){draftMessage.value='Restore or discard the saved copy before saving new work.';return}
+ cancelStudioSave();try{persistStudio(snapshotStudio())}catch(e){draftMessage.value=`Draft save failed: ${e.message}`}
+}
 function restoreStudioDraft(){
  const entry=savedStudioDraft.value
- if(!entry)return
+ if(!entry||!studioOwnerCurrent())return
  const d=entry.data
  if(!d||!['console','web'].includes(d.kind)||!['single','multi'].includes(d.fileMode)||
     !languages.some(item=>item.id===d.language)||
@@ -521,12 +582,15 @@ function restoreStudioDraft(){
    const text=d.sourceByLanguage?.[item.id]
    if(typeof text==='string'&&text.length<=40000)programSources[item.id]=text
   }
-  const programHelpers={...helpersByLanguage.value}
+  const programHelpers=Object.fromEntries(languages.map(item=>[item.id,'{}']))
   for(const item of languages){
    const text=d.helpersByLanguage?.[item.id]
    if(typeof text==='string'&&text.length<40000){encodeProject(item.id,programSources[item.id],text);programHelpers[item.id]=text}
   }
   validateWebFiles(d.webFiles)
+  const recoveredCases=d.testCases===undefined?[{input:'',expected:'',comparison:'exact'}]:validateLocalSuite(d.testCases)
+  if(!window.confirm('Restore the saved scratch project and replace current editor content?'))return
+  cancelStudioSave()
   const webSingles={...singleWebSources.value}
   for(const item of webSingleModes){
    const text=d.singleWebSources?.[item.id]
@@ -542,6 +606,7 @@ function restoreStudioDraft(){
   currentPreset.value=WEB_PROJECT_PRESETS.some(p=>p.id===d.currentPreset)?d.currentPreset:'custom'
   chosenPreset.value=WEB_PROJECT_PRESETS.some(p=>p.id===d.chosenPreset)?d.chosenPreset:'vanilla'
   angularVersion.value=ANGULAR_VERSIONS.some(v=>v.value===d.angularVersion)?d.angularVersion:'22'
+  testCases.value=recoveredCases
   deviceDrafts.value=entry.mode==='device'
   savedStudioDraft.value=null
   preview.value='';result.value=null;logs.value=[];trace.value=null
@@ -549,28 +614,29 @@ function restoreStudioDraft(){
  }catch(error){draftMessage.value=`Cannot restore this draft: ${error.message}`}
 }
 function discardStudioDraft(){
- deleteDraft(studioDraftKey.value)
+ if(!studioOwnerCurrent()||!window.confirm('Delete the saved browser copy? Current editor source stays unchanged.'))return
+ cancelStudioSave();deleteDraft(studioDraftKey.value)
  savedStudioDraft.value=null
  draftMessage.value='Browser copy deleted; current editor source is unchanged.'
 }
-watch([kind,fileMode,language,sourceByLanguage,helpersByLanguage,stdin,runtimeProfile,singleWebType,singleWebSources,webFiles,activeWeb,currentPreset,chosenPreset,angularVersion],queueStudioDraft,{deep:true})
-watch(deviceDrafts,device=>{flushStudioDraft();persistStudio(snapshotStudio(),device)})
+watch([kind,fileMode,language,sourceByLanguage,helpersByLanguage,stdin,runtimeProfile,singleWebType,singleWebSources,webFiles,activeWeb,currentPreset,chosenPreset,angularVersion,testCases],queueStudioDraft,{deep:true})
+watch(deviceDrafts,()=>{if(!savedStudioDraft.value)saveStudioNow()})
 const webHighlight=ref(null)
 function syncHighlight(event){if(webHighlight.value){webHighlight.value.scrollTop=event.target.scrollTop;webHighlight.value.scrollLeft=event.target.scrollLeft}if(webGutter.value)webGutter.value.scrollTop=event.target.scrollTop}
 onMounted(()=>{
  try{if(window.localStorage.getItem('edusphere-studio-theme')==='light')ideTheme.value='light'}catch{}
  window.addEventListener('message',onMessage)
- savedStudioDraft.value=readDraft(studioDraftKey.value)
- if(savedStudioDraft.value)draftMessage.value='Saved scratch project found. Restore before editing to recover it.'
+ savedStudioDraft.value=studioOwnerCurrent()?readDraft(initialStudioKey):null
+ if(savedStudioDraft.value)draftMessage.value='Saved scratch project found. Restore or discard it before autosave can replace it.'
  window.addEventListener('pagehide',flushStudioDraft)
 })
 watch(ideTheme,mode=>{try{window.localStorage.setItem('edusphere-studio-theme',mode)}catch{}})
-onUnmounted(()=>{window.removeEventListener('message',onMessage);window.removeEventListener('pagehide',flushStudioDraft);flushStudioDraft()})
+onUnmounted(()=>{webGeneration++;window.removeEventListener('message',onMessage);window.removeEventListener('pagehide',flushStudioDraft);flushStudioDraft()})
 </script>
 <template>
   <section ref="fullscreenTarget" class="ide-shell" :class="{'ide-theme-light':ideTheme==='light','ide-immersive':fullscreenActive}" aria-label="EduSphere integrated development environment" @keydown.capture="studioShortcut">
     <header class="ide-toolbar">
-      <div class="ide-brand"><span class="ide-brand-logo">◈</span><strong>EduSphere Studio</strong><span class="ide-version">Phase 34 · Studio expansion</span></div>
+      <div class="ide-brand"><span class="ide-brand-logo">◈</span><strong>EduSphere Studio</strong><span class="ide-version">Preview 4E · Studio workspace</span></div>
       <label class="ide-pick">Workspace
         <select v-model="kind" aria-label="Workspace type"><option value="console">Single / multi-file compiler</option><option value="web">Frontend technology</option></select>
       </label>
@@ -627,6 +693,8 @@ onUnmounted(()=>{window.removeEventListener('message',onMessage);window.removeEv
               <button v-for="name in webNames" :key="name" type="button" class="ide-file" :class="{'is-selected':activeWeb===name}" @click="activeWeb=name">{{name.endsWith('.ts')||name.endsWith('.tsx')?'TS':name.endsWith('.css')?'#':name.endsWith('.json')?'{}':'▤'}} {{name}}</button>
               <div class="ide-add-file"><input v-model="newWebName" placeholder="new-file.ts" aria-label="New web file name" maxlength="45" @keydown.enter.prevent="addWebFile"/><button type="button" title="Add file" @click="addWebFile" :disabled="webNames.length>=12">+</button></div>
               <button type="button" class="ide-link" :disabled="activeWeb==='index.html'" @click="removeWebFile">Remove active file</button>
+              <button type="button" class="ide-link" :disabled="!newWebName.trim()||activeWeb==='index.html'" @click="changeActiveWebFile(false)">Rename using name above</button>
+              <button type="button" class="ide-link" :disabled="!newWebName.trim()||webNames.length>=12" @click="changeActiveWebFile(true)">Duplicate using name above</button>
             </template>
             <div class="ide-explorer-help">{{webNote}}</div>
           </template>
@@ -646,7 +714,7 @@ onUnmounted(()=>{window.removeEventListener('message',onMessage);window.removeEv
             <span><strong>Package profile:</strong> {{runtimeProfile}} · {{currentLibraries.standard.join(', ')}}</span>
             <span v-if="language==='python'&&runtimeProfile==='data-science'">Optional: {{currentLibraries.optional.join(', ')}}. Requires a separately built, operator-enabled image.</span>
             <span v-if="runtimeProfile==='teaching-libraries'">Optional teaching image: SQLite for C/C++, Gson for Java, lodash for Node/TypeScript, JSON for Ruby/Perl, and PHP extensions. Go uses its standard library.</span>
-            <button class="ide-btn" type="button" :disabled="busy||libraryBusy" @click="checkInstalledLibraries">{{libraryBusy?'Checking…':'Check libraries in sandbox'}}</button>
+            <button class="ide-btn" type="button" :disabled="busy||libraryBusy||testBusy" @click="checkInstalledLibraries">{{libraryBusy?'Checking…':'Check libraries in sandbox'}}</button>
           </div>
           <div class="ide-input-bar"><label for="studio-stdin">STDIN · CUSTOM INPUT</label><textarea id="studio-stdin" v-model="stdin" rows="3" maxlength="4096" placeholder="Optional input, one line per value..." spellcheck="false" /></div>
           <details class="ide-local-tests" aria-label="Local sample test bench">
@@ -654,11 +722,16 @@ onUnmounted(()=>{window.removeEventListener('message',onMessage);window.removeEv
             <p class="ide-output-info">Run up to three of your own examples, in order, using the same isolated compiler. These are not instructor hidden tests and do not submit an assessment.</p>
             <div v-for="(item,i) in testCases" :key="i" class="ide-test-case">
               <strong>Test {{i+1}}</strong>
-              <label>Input <textarea v-model="item.input" rows="2" maxlength="4096" spellcheck="false" :aria-label="`Sample input ${i+1}`" /></label>
-              <label>Expected output <textarea v-model="item.expected" rows="2" maxlength="4096" spellcheck="false" :aria-label="`Expected output ${i+1}`" /></label>
-              <button class="ide-btn" type="button" :disabled="testCases.length===1||testBusy" @click="removeTestCase(i)">Remove</button>
+              <label>Input <textarea v-model="item.input" :disabled="testBusy" rows="2" maxlength="4096" spellcheck="false" :aria-label="`Sample input ${i+1}`" /></label>
+              <label>Expected output <textarea v-model="item.expected" :disabled="testBusy" rows="2" maxlength="4096" spellcheck="false" :aria-label="`Expected output ${i+1}`" /></label>
+              <label>Comparison <select v-model="item.comparison" :disabled="testBusy"><option value="exact">Exact text</option><option value="tokens">Whitespace-insensitive</option><option value="unordered_tokens">Unordered tokens</option><option value="numeric">Numeric (default tolerance)</option></select></label>
+              <div class="ide-source-buttons"><button class="ide-btn" type="button" :disabled="i===0||testBusy" @click="moveTestCase(i,-1)">Move up</button><button class="ide-btn" type="button" :disabled="i===testCases.length-1||testBusy" @click="moveTestCase(i,1)">Move down</button><button class="ide-btn" type="button" :disabled="testCases.length===1||testBusy" @click="removeTestCase(i)">Remove</button></div>
             </div>
             <div class="ide-source-buttons"><button type="button" class="ide-btn" :disabled="testCases.length>=3||testBusy" @click="addTestCase">Add case</button><button type="button" class="ide-btn ide-accent" :disabled="busy||libraryBusy||testBusy||!source.trim()" @click="runLocalTests">{{testBusy?'Testing…':'Run local examples'}}</button></div>
+            <div class="ide-source-buttons"><button type="button" class="ide-btn" :disabled="testBusy" @click="suiteOpen=!suiteOpen">Suite JSON</button><button type="button" class="ide-btn" :disabled="testBusy" @click="downloadSuite">Download suite</button></div>
+            <div v-if="suiteOpen" class="ide-project-tools"><p>Local examples are included in the browser draft. Paste a previously exported suite to import it. Never paste instructor hidden tests.</p><textarea v-model="suiteJson" :disabled="testBusy" rows="5" maxlength="160000" aria-label="Local example suite JSON" spellcheck="false"/><div class="ide-source-buttons"><button type="button" class="ide-btn" :disabled="testBusy" @click="exportSuiteToEditor">Copy current suite into editor</button><button type="button" class="ide-btn" :disabled="testBusy" @click="applySuite">Apply JSON suite</button></div></div>
+            <p v-if="suiteError" class="ide-error" role="alert">{{suiteError}}</p>
+            <p v-if="testResults.length" class="ide-output-info" role="status">{{suiteSummary.passed}} matched · {{suiteSummary.completed}} of {{suiteSummary.total}} completed</p>
             <div v-for="item in testResults" :key="item.index" class="ide-test-result" :class="`is-${item.verdict}`" role="status"><strong>Test {{item.index}}: {{item.verdict==='pass'?'Matches expected output':item.verdict==='mismatch'?'Output differs':'Execution failed'}}</strong><span> · {{item.status}}</span><pre>{{item.stdout||'(no output)'}}</pre><pre v-if="item.stderr">{{item.stderr}}</pre></div>
           </details>
         </template>
@@ -669,6 +742,7 @@ onUnmounted(()=>{window.removeEventListener('message',onMessage);window.removeEv
             <button type="button" class="ide-btn" @click="openWebFind">Find</button>
             <button type="button" class="ide-btn ide-accent" :title="canPreviewWeb?'Run isolated browser preview':'Open build and source guidance'" @click="canPreviewWeb?runPreview():openBuildHelp()">{{canPreviewWeb?'Run preview':'How to build / run'}}</button><button v-if="singleFile&&singleWebType==='json'" type="button" class="ide-btn" @click="formatCurrentJson">Validate / format JSON</button><button type="button" class="ide-btn" @click="studioSourceAction">Focus editor</button>
           </div>
+          <details v-if="!singleFile" class="ide-project-tools"><summary>Find and replace across web project files</summary><label>Find <input v-model="projectFind" maxlength="100" placeholder="Literal search" /></label><label><input v-model="projectMatchCase" type="checkbox"/> Match case</label><label>Replace with <input v-model="projectReplace" maxlength="1000" /></label><button type="button" class="ide-btn" :disabled="!projectSearch.matches.length" @click="applyProjectReplacement">Replace all in project</button><p v-if="projectSearch.error" class="ide-error" role="alert">{{projectSearch.error}}</p><p v-else>{{projectSearch.matches.length}} matches</p><div class="ide-project-matches"><button v-for="m in projectSearch.matches" :key="`${m.file}:${m.start}`" class="ide-btn" type="button" @click="openProjectMatch(m)">{{m.file}}:{{m.line}}:{{m.column}}</button></div><p v-if="projectToolsMessage" role="status">{{projectToolsMessage}}</p></details>
           <p v-if="auxiliaryFileActive" class="ide-sidecar-note" role="status">{{activeWeb}} is a reference/source file. Website preview displays index.html and does not execute this file.</p>
           <div class="ide-findbar"><button class="ide-btn" type="button" @click="webReplaceOpen=!webReplaceOpen;openWebFind()">Replace</button><button class="ide-btn" type="button" @click="webGotoOpen=!webGotoOpen;webGotoLine=webPosition.line">Go to line</button><template v-if="webFindOpen"><input ref="webFindInput" v-model="webFindQuery" aria-label="Find in web source" placeholder="Find in file" maxlength="100" @keydown.enter.prevent="findWeb($event.shiftKey)" @keydown.esc.prevent="webFindOpen=false;webInput?.focus()"/><label><input type="checkbox" v-model="webCaseSensitive"/> Match case</label><span>{{webMatches}} found</span><button class="ide-btn" type="button" :disabled="!webFindQuery||!webMatches" @click="findWeb(true)">↑ Previous</button><button class="ide-btn" type="button" :disabled="!webFindQuery||!webMatches" @click="findWeb(false)">↓ Next</button><button class="ide-btn" type="button" @click="webFindOpen=false;webReplaceOpen=false">×</button></template><template v-if="webFindOpen&&webReplaceOpen"><input v-model="webReplaceText" aria-label="Replace text" maxlength="1000" placeholder="Replace with"/><button type="button" class="ide-btn" :disabled="!webFindQuery||!webMatches" @click="replaceWeb(false)">Replace next</button><button type="button" class="ide-btn" :disabled="!webFindQuery||!webMatches" @click="replaceWeb(true)">Replace all</button></template><template v-if="webGotoOpen"><label>Line <input v-model.number="webGotoLine" type="number" min="1" :max="webDraft.split('\n').length" aria-label="Go to source line" style="width:78px" @keydown.enter.prevent="gotoWebLine"/></label><button class="ide-btn" type="button" @click="gotoWebLine">Go</button></template></div>
           <div class="ide-source-wrap"><div ref="webGutter" class="ide-line-gutter" aria-hidden="true"><span v-for="n in webLines" :key="n">{{n}}</span></div><div class="ide-text-layer"><pre ref="webHighlight" aria-hidden="true" class="studio-web-highlight"><span v-for="(token,i) in webTokens" :key="i" :class="`studio-${token.kind}`">{{token.text}}</span><span>
@@ -690,11 +764,11 @@ onUnmounted(()=>{window.removeEventListener('message',onMessage);window.removeEv
             <div class="ide-run-status">Status: {{result.status}}<span v-if="result.execution_time_ms!=null"> · {{result.execution_time_ms}} ms</span><span v-if="result.exit_code!==null&&result.exit_code!==undefined"> · exit {{result.exit_code}}</span></div>
             <div class="ide-output-label">STDOUT</div><pre class="ide-terminal">{{result.stdout||'(no output)'}}</pre>
             <div class="ide-output-label">STDERR / COMPILER DIAGNOSTICS</div><pre class="ide-terminal ide-stderr">{{result.stderr||'(none)'}}</pre>
-            <div v-if="compilerMessages.length" class="ide-compiler-problems"><strong>Compiler problems ({{compilerMessages.length}})</strong><button type="button" v-for="(item,i) in compilerMessages" :key="i" class="ide-problem-link" :disabled="!item.line" @click="projectEditor?.jumpToDiagnostic(item)">{{item.file||'Source'}}<template v-if="item.line">:{{item.line}}</template> · {{item.message}}</button></div>
+            <div v-if="compilerMessages.length&&!viewingHistoricalOutput" class="ide-compiler-problems"><strong>Compiler problems ({{compilerMessages.length}})</strong><button type="button" v-for="(item,i) in compilerMessages" :key="i" class="ide-problem-link" :disabled="!item.line" @click="projectEditor?.jumpToDiagnostic(item)">{{item.file||'Source'}}<template v-if="item.line">:{{item.line}}</template> · {{item.message}}</button></div>
             <img v-if="result.plot_png_b64" :src="`data:image/png;base64,${result.plot_png_b64}`" class="ide-plot" alt="Python plot returned by the data-science judge" />
           </template>
           <div v-else-if="!busy" class="ide-output-info">Press Compile &amp; Run, or Ctrl+Enter, to execute the current project. Python NumPy/pandas require the optional data-science image.</div>
-          <details v-if="runHistory.length" class="ide-run-history"><summary>Recent runs ({{runHistory.length}})</summary><p>Output summaries only, kept in memory for this tab; source code is not recorded here.</p><button type="button" v-for="entry in runHistory" :key="entry.id" class="ide-history-item" @click="showHistoricalOutput(entry)"><span>{{entry.language}} · {{entry.status}}</span><small>{{new Date(entry.time).toLocaleTimeString()}}</small></button></details>
+          <details v-if="runHistory.length" class="ide-run-history"><summary>Recent runs ({{runHistory.length}})</summary><p>Output summaries only, kept in memory for this tab; source code is not recorded here.</p><button type="button" v-for="entry in runHistory" :key="entry.id" class="ide-history-item" :disabled="busy||testBusy||libraryBusy" @click="showHistoricalOutput(entry)"><span>{{entry.language}} · {{entry.profile}} · {{entry.operation}} · {{entry.status}}</span><small>{{new Date(entry.time).toLocaleTimeString()}}<template v-if="entry.execution_time_ms!=null"> · {{entry.execution_time_ms}} ms</template></small></button></details>
         </template>
         <template v-else>
           <div v-if="previewWarning" class="ide-output-info">{{previewWarning}}</div>
@@ -713,6 +787,7 @@ onUnmounted(()=>{window.removeEventListener('message',onMessage);window.removeEv
   </section>
 </template>
 <style scoped>
+.ide-project-tools{padding:10px;margin:8px;border:1px solid #6c809c;border-radius:6px;color:inherit;background:var(--ide-chrome)}.ide-project-tools summary{cursor:pointer;font-weight:700;margin-bottom:6px}.ide-project-tools label{display:inline-flex;align-items:center;gap:5px;margin:5px}.ide-project-tools input:not([type=checkbox]),.ide-project-tools textarea{background:var(--ide-bg);color:var(--ide-ink);border:1px solid #8397b1;border-radius:4px;padding:5px;font:inherit}.ide-project-tools textarea{display:block;width:100%;box-sizing:border-box}.ide-project-matches{display:flex;flex-wrap:wrap;gap:5px;max-height:160px;overflow:auto}.ide-project-matches button{white-space:normal;text-align:left;overflow-wrap:anywhere}
 .ide-shell{--ide-bg:#10151f;--ide-chrome:#1d2533;--ide-lighter:#243046;--ide-muted:#9cacc0;--ide-ink:#e7edf7;color:var(--ide-ink);background:var(--ide-bg);border:1px solid #304156;border-radius:10px;overflow:hidden;min-height:580px;font:13px/1.45 system-ui,Segoe UI,sans-serif}
 .ide-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 12px;background:#eaf1fa;color:#1b2941;border-bottom:1px solid #b7c5d7}
 .ide-brand{display:flex;align-items:center;gap:7px;white-space:nowrap;margin-right:6px}.ide-brand-logo{color:#2563eb;font-size:20px}.ide-version{font-size:10px;border-radius:6px;background:#dbeafe;color:#1e40af;padding:3px 6px}

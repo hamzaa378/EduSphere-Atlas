@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppShell from '../../components/AppShell.vue'
 import AcademicActionCenter from '../../components/AcademicActionCenter.vue'
 import StatCard from '../../components/StatCard.vue'
@@ -29,25 +29,28 @@ const visibleCourses = computed(() => {
 const recentCourse=computed(()=>activeCourses.value.find(c=>Number(c.offering_id)===Number(preferences.value.recent?.offering_id)))
 const attendanceSummary=computed(()=>attendanceOverview(activeCourses.value))
 const avgAttendance=computed(()=>attendanceSummary.value.average)
-let alive=true
+let generation=0,alive=true
 function refresh() { preferences.value = loadWorkspace(auth.state.user?.username) }
 function pin(id) { togglePinned(auth.state.user?.username, id); refresh() }
-onMounted(async () => {
-  window.addEventListener('edusphere:workspace-changed', refresh)
-  const epoch=getAuthEpoch()
-  const r = await Promise.allSettled([api.academics.studentDashboard(), api.exams.upcoming(), api.gpa.my()])
-  if(!alive||epoch!==getAuthEpoch())return
-  if (r[0].status === 'fulfilled') dashboard.value = r[0].value
-  else error.value = r[0].reason?.message || 'Unable to load your classes.'
-  if (r[1].status === 'fulfilled' && Array.isArray(r[1].value)) { exams.value = r[1].value; examAvailable.value=true }
-  if (r[2].status === 'fulfilled') gpa.value = r[2].value
-  loading.value = false
-})
-onUnmounted(() => {alive=false;window.removeEventListener('edusphere:workspace-changed', refresh)})
+async function load(){
+  const g=++generation,epoch=getAuthEpoch()
+  dashboard.value=null;exams.value=[];gpa.value=null;examAvailable.value=false;error.value='';loading.value=true
+  if(auth.state.user?.role!=='STUDENT'){loading.value=false;return}
+  const r=await Promise.allSettled([api.academics.studentDashboard(),api.exams.upcoming(),api.gpa.my()])
+  if(!alive||g!==generation||epoch!==getAuthEpoch())return
+  if(r[0].status==='fulfilled'&&Array.isArray(r[0].value?.courses))dashboard.value=r[0].value
+  else error.value=r[0].reason?.message||'Unable to load your classes.'
+  if(r[1].status==='fulfilled'&&Array.isArray(r[1].value)){exams.value=r[1].value;examAvailable.value=true}
+  if(r[2].status==='fulfilled')gpa.value=r[2].value
+  loading.value=false
+}
+onMounted(()=>{window.addEventListener('edusphere:workspace-changed',refresh);load()})
+watch(()=>auth.state.user,()=>{refresh();search.value='';filter.value='all';load()},{flush:'sync'})
+onUnmounted(()=>{alive=false;generation++;window.removeEventListener('edusphere:workspace-changed',refresh)})
 </script>
 <template>
   <AppShell><template #title>My learning</template>
-    <div v-if="error" class="notice notice-error">{{ error }}</div>
+    <div v-if="error" class="notice notice-error">{{ error }} <button type="button" class="btn btn-soft" @click="load">Retry</button></div>
     <LoadingState v-if="loading" message="Building your learning space…" />
     <template v-else-if="dashboard">
       <section class="studio-hero student-hero"><div class="studio-hero-copy"><span class="studio-hero-eyebrow">YOUR LEARNING SPACE <span class="studio-hero-spark">✦</span></span><h1>Make room for<br><em>what's next.</em></h1><p>Everything you're learning, working on, and moving toward. All in one place.</p><div class="studio-hero-buttons"><RouterLink class="studio-hero-action" to="/catalog">Explore courses <span>↗</span></RouterLink><RouterLink class="studio-hero-secondary" to="/student/quiz-attempts">My attempts →</RouterLink></div></div><div class="studio-hero-graphic" aria-hidden="true"><div class="studio-orbit studio-orbit-outer"></div><div class="studio-orbit studio-orbit-inner"></div><div class="studio-hero-central">✳</div><div class="studio-float-label studio-float-one">LEARN</div><div class="studio-float-label studio-float-two">GROW</div></div></section>

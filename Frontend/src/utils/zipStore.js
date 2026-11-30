@@ -14,7 +14,7 @@ function crc32(bytes){
 }
 function u16(view,position,value){view.setUint16(position,value,true)}
 function u32(view,position,value){view.setUint32(position,value,true)}
-const fileName=/^[A-Za-z_][A-Za-z0-9_.-]{0,55}\.(?:html|css|scss|js|ts|jsx|tsx|vue|svelte|astro|json|svg|md|py|c|h|cpp|hpp|java|go|rb|php|pl|pm|txt)$/
+const fileName=/^[A-Za-z_][A-Za-z0-9_.-]{0,55}\.(?:html|css|scss|js|ts|jsx|tsx|vue|svelte|astro|json|svg|md|py|c|h|cpp|hpp|java|go|rb|php|pl|pm|txt|yaml|yml|xml|sql|graphql|gql|rs|kt|sh|toml)$/
 export function createSourceZip(files){
   if(!files||typeof files!=='object'||Array.isArray(files))throw new Error('Invalid source package.')
   const entries=Object.entries(files).sort(([a],[b])=>a.localeCompare(b))

@@ -1,7 +1,7 @@
 """EduSphere LMS - Quiz URL Configuration."""
 
 from django.urls import path
-from .views import QuizOfficialPoolView
+from .views import QuizOfficialPoolView, QuizAuthoringLayoutView, StaticQuestionDuplicateView
 from .views import QuestionBulkTopicsView
 from .views import QuizAssessmentReadinessView, QuestionReadinessView, CodingProblemVersionView, CodingProblemHistoryView, QuestionChoiceVariantView, QuestionChoiceVariantPreviewView, QuizRandomizationView, CodingProblemCloneView, QuestionCodingReferenceView, QuestionNumericVariantView, QuestionVariantPreviewView, QuestionTopicView
 from .views import (
@@ -42,6 +42,8 @@ from .views import (
 )
 
 urlpatterns = [
+    path("questions/<int:question_id>/duplicate/", StaticQuestionDuplicateView.as_view(), name="question-duplicate-static"),
+    path("<int:quiz_id>/authoring-layout/", QuizAuthoringLayoutView.as_view(), name="quiz-authoring-layout"),
     path("<int:quiz_id>/assessment-readiness/",QuizAssessmentReadinessView.as_view(),name="quiz-assessment-readiness"),
     path("<int:quiz_id>/official-pool/",QuizOfficialPoolView.as_view(),name="quiz-official-pool"),
     path("studio/run/", StudioScratchRunView.as_view(), name="studio-scratch-run"),

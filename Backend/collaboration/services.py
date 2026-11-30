@@ -61,41 +61,95 @@ def offering_access(user, offering_id, write=False, instructor=False):
     return offering
 
 
-def post_list(user, offering_id):
-    offering_access(user, offering_id)
-    return fetch_all(f'''SELECT p.POST_ID, p.OFFERING_ID, p.PARENT_POST_ID, p.POST_KIND,
-      p.TITLE, p.BODY, p.POST_STATUS, p.CREATED_AT, p.AUTHOR_USER_ID, u.USERNAME AS AUTHOR_NAME
+def _post_columns():
+    return """p.POST_ID, p.OFFERING_ID, p.PARENT_POST_ID, p.POST_KIND,
+      p.TITLE, p.BODY, p.POST_STATUS, p.CREATED_AT, p.AUTHOR_USER_ID, u.USERNAME AS AUTHOR_NAME"""
+
+
+def _topic_page(offering_id, before=None):
+    offering_id = positive(offering_id, 'offering_id')
+    boundary = '' if before is None else ' AND p.POST_ID < ?'
+    params = (offering_id,) if before is None else (offering_id, positive(before, 'before'))
+    rows = fetch_all(f'''SELECT {_post_columns()},
+      (SELECT COUNT(*) FROM {table('EDU15_POST')} r WHERE r.OFFERING_ID=p.OFFERING_ID
+       AND r.PARENT_POST_ID=p.POST_ID) AS REPLY_COUNT
       FROM {table('EDU15_POST')} p JOIN {table('LMS_USER')} u ON u.USER_ID=p.AUTHOR_USER_ID
-      WHERE p.OFFERING_ID=? ORDER BY p.CREATED_AT DESC FETCH FIRST 200 ROWS ONLY''', (positive(offering_id),))
+      WHERE p.OFFERING_ID=? AND p.PARENT_POST_ID IS NULL{boundary}
+      ORDER BY p.POST_ID DESC FETCH FIRST 51 ROWS ONLY''', params)
+    page = rows[:50]
+    return {'topics': page, 'next_before': int(page[-1]['post_id']) if len(rows)>50 else None}
+
+
+def topic_page(user, offering_id, before=None):
+    offering_access(user, offering_id)
+    return _topic_page(offering_id, before)
+
+
+def post_overview(user, offering_id):
+    offering_access(user, offering_id)
+    page = _topic_page(offering_id)
+    ids = [positive(str(row['post_id']), 'post_id') for row in page['topics']]
+    replies = []
+    if ids:
+        binds = ','.join('?' for _ in ids)
+        replies = fetch_all(f'''SELECT {_post_columns()}
+          FROM {table('EDU15_POST')} p JOIN {table('LMS_USER')} u ON u.USER_ID=p.AUTHOR_USER_ID
+          WHERE p.OFFERING_ID=? AND p.PARENT_POST_ID IN ({binds})
+          ORDER BY p.POST_ID DESC FETCH FIRST 200 ROWS ONLY''', (positive(offering_id), *ids))
+    return {'posts': page['topics'] + replies, 'next_topic_before': page['next_before']}
+
+
+def post_list(user, offering_id):
+    return post_overview(user, offering_id)['posts']
+
+
+def thread_page(user, offering_id, post_id, after=None):
+    offering_access(user, offering_id)
+    offering_id, post_id = positive(offering_id), positive(post_id)
+    root = fetch_one(f'''SELECT POST_ID FROM {table('EDU15_POST')}
+        WHERE OFFERING_ID=? AND POST_ID=? AND PARENT_POST_ID IS NULL''', (offering_id, post_id))
+    if not root:
+        raise NotFoundError('Discussion topic not found in this class.')
+    boundary = '' if after is None else ' AND p.POST_ID > ?'
+    params = (offering_id, post_id) if after is None else (offering_id, post_id, positive(after, 'after'))
+    rows = fetch_all(f'''SELECT {_post_columns()}
+      FROM {table('EDU15_POST')} p JOIN {table('LMS_USER')} u ON u.USER_ID=p.AUTHOR_USER_ID
+      WHERE p.OFFERING_ID=? AND p.PARENT_POST_ID=?{boundary}
+      ORDER BY p.POST_ID ASC FETCH FIRST 51 ROWS ONLY''', params)
+    page = rows[:50]
+    return {'replies': page, 'next_after': int(page[-1]['post_id']) if len(rows)>50 else None}
 
 
 def create_post(user, offering_id, payload):
     offering_access(user, offering_id, write=True)
-    parent = payload.get('parent_post_id')
-    if parent not in (None, ''):
-        parent = positive(parent, 'parent_post_id')
-        root = fetch_one(f'''SELECT POST_ID, PARENT_POST_ID, POST_KIND, POST_STATUS
-            FROM {table('EDU15_POST')} WHERE POST_ID=? AND OFFERING_ID=?''', (parent, positive(offering_id)))
-        if not root or root['parent_post_id'] is not None:
-            raise ValidationError('Replies must belong to a topic in this class.')
-        if root['post_status'] == 'LOCKED':
-            raise BusinessRuleError('This topic is locked.')
-        kind = root['post_kind']
-        title = None
-    else:
-        kind = str(payload.get('post_kind') or 'DISCUSSION').upper()
-        if kind not in ('DISCUSSION', 'QNA'):
-            raise ValidationError('post_kind must be DISCUSSION or QNA.')
-        title = content(payload.get('title'), 'title', 160)
-    body = content(payload.get('body'), 'body', 4000)
-    quota=fetch_one(f'''SELECT COUNT(*) AS N FROM {table('EDU15_POST')}
-         WHERE OFFERING_ID=? AND AUTHOR_USER_ID=? AND CREATED_AT > SYSTIMESTAMP - INTERVAL '1' DAY''',
-         (positive(offering_id),user.user_id))
-    if quota and quota['n'] >= 50:
-        raise BusinessRuleError('Daily discussion contribution limit reached.')
-    execute(f'''INSERT INTO {table('EDU15_POST')}
-      (OFFERING_ID, AUTHOR_USER_ID, PARENT_POST_ID, POST_KIND, TITLE, BODY)
-      VALUES (?, ?, ?, ?, ?, ?)''', (positive(offering_id), user.user_id, parent, kind, title, body))
+    with oracle_transaction():
+        parent = payload.get('parent_post_id')
+        if parent == '':
+            parent = None
+        if parent not in (None, ''):
+            parent = positive(parent, 'parent_post_id')
+            root = fetch_one(f'''SELECT POST_ID, PARENT_POST_ID, POST_KIND, POST_STATUS
+                FROM {table('EDU15_POST')} WHERE POST_ID=? AND OFFERING_ID=? FOR UPDATE''', (parent, positive(offering_id)))
+            if not root or root['parent_post_id'] is not None:
+                raise ValidationError('Replies must belong to a topic in this class.')
+            if root['post_status'] == 'LOCKED':
+                raise BusinessRuleError('This topic is locked.')
+            kind = root['post_kind']
+            title = None
+        else:
+            kind = str(payload.get('post_kind') or 'DISCUSSION').upper()
+            if kind not in ('DISCUSSION', 'QNA'):
+                raise ValidationError('post_kind must be DISCUSSION or QNA.')
+            title = content(payload.get('title'), 'title', 160)
+        body = content(payload.get('body'), 'body', 4000)
+        quota=fetch_one(f'''SELECT COUNT(*) AS N FROM {table('EDU15_POST')}
+             WHERE OFFERING_ID=? AND AUTHOR_USER_ID=? AND CREATED_AT > SYSTIMESTAMP - INTERVAL '1' DAY''',
+             (positive(offering_id),user.user_id))
+        if quota and quota['n'] >= 50:
+            raise BusinessRuleError('Daily discussion contribution limit reached.')
+        execute(f'''INSERT INTO {table('EDU15_POST')}
+          (OFFERING_ID, AUTHOR_USER_ID, PARENT_POST_ID, POST_KIND, TITLE, BODY)
+          VALUES (?, ?, ?, ?, ?, ?)''', (positive(offering_id), user.user_id, parent, kind, title, body))
     return {'created': True}
 
 
@@ -242,6 +296,17 @@ def team_detail(user, team_id):
     return {'team':team,'members':members,'revisions':versions,'events':events}
 
 
+def lock_open_team(user, team_id, staff=False):
+    """Called inside a transaction after the initial authorization check."""
+    locked = fetch_one(f'''SELECT TEAM_ID,TEAM_STATUS FROM {table('EDU15_TEAM')}
+        WHERE TEAM_ID=? FOR UPDATE''', (team_id,))
+    if not locked:
+        raise NotFoundError('Team not found.')
+    if locked['team_status'] != 'OPEN':
+        raise BusinessRuleError('This team is archived.')
+    return team_access(user, team_id, write=True, staff=staff)
+
+
 def add_member(user, team_id, student_id):
     team=team_access(user,team_id,write=True,staff=True)
     student_id=positive(student_id,'student_id')
@@ -249,7 +314,7 @@ def add_member(user, team_id, student_id):
       AND ENROLLMENT_STATUS='ENROLLED' ''',(team['offering_id'],student_id)):
         raise ValidationError('Student must be enrolled in this class.')
     with oracle_transaction():
-        fetch_one(f'''SELECT TEAM_ID FROM {table('EDU15_TEAM')} WHERE TEAM_ID=? FOR UPDATE''',(team['team_id'],))
+        lock_open_team(user, team['team_id'], staff=True)
         if fetch_one(f'''SELECT 1 AS OK FROM {table('EDU15_TEAM_REVISION')} WHERE TEAM_ID=? AND ROWNUM=1''',(team['team_id'],)):
             raise BusinessRuleError('Team membership is locked after the first revision.')
         duplicate = fetch_one(f'''SELECT 1 AS OK FROM {table('EDU15_TEAM_MEMBER')} m
@@ -267,7 +332,7 @@ def add_member(user, team_id, student_id):
 def remove_member(user, team_id, student_id):
     team=team_access(user,team_id,write=True,staff=True)
     with oracle_transaction():
-        fetch_one(f'''SELECT TEAM_ID FROM {table('EDU15_TEAM')} WHERE TEAM_ID=? FOR UPDATE''',(team['team_id'],))
+        lock_open_team(user, team['team_id'], staff=True)
         if fetch_one(f'''SELECT 1 AS OK FROM {table('EDU15_TEAM_REVISION')} WHERE TEAM_ID=? AND ROWNUM=1''',(team['team_id'],)):
             raise BusinessRuleError('Team membership is locked after the first revision.')
         n=execute(f'''DELETE FROM {table('EDU15_TEAM_MEMBER')} WHERE TEAM_ID=? AND STUDENT_ID=?''',
@@ -284,7 +349,7 @@ def add_revision(user, team_id, project_text):
     work=content(project_text,'project_text',16000)
     a=assigned_practice(team['assignment_id'],team['offering_id'])
     with oracle_transaction():
-        fetch_one(f'''SELECT TEAM_ID FROM {table('EDU15_TEAM')} WHERE TEAM_ID=? FOR UPDATE''',(team['team_id'],))
+        lock_open_team(user, team['team_id'])
         previous=fetch_one(f'''SELECT MAX(VERSION_NO) AS LAST_VERSION FROM {table('EDU15_TEAM_REVISION')}
           WHERE TEAM_ID=?''',(team['team_id'],))
         v=int(previous['last_version'] or 0)+1

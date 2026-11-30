@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { titleCase, formatDate, formatDateTime } from '../utils/format.js'
+import { sortByComputedKey } from '../utils/tableSort.js'
 
 const props = defineProps({
   rows: { type: Array, default: () => [] },
@@ -50,16 +51,14 @@ function comparable(value) {
   return String(value).toLowerCase()
 }
 
+// Cache searchable text across successive keystrokes; Vue invalidates on row/column changes.
+const indexedRows = computed(() => props.rows.map(row=>({row,text:searchText(row)})))
 const filteredRows = computed(() => {
   const q = search.value.trim().toLowerCase()
-  const list = q ? props.rows.filter((row) => searchText(row).includes(q)) : [...props.rows]
+  const list = q ? indexedRows.value.filter(entry=>entry.text.includes(q)).map(entry=>entry.row) : props.rows
   if (!props.sortable || !sortKey.value) return list
   const key = sortKey.value
-  return list.sort((a,b) => {
-    const av = comparable(a?.[key]), bv = comparable(b?.[key])
-    const cmp = av < bv ? -1 : av > bv ? 1 : 0
-    return sortDir.value === 'asc' ? cmp : -cmp
-  })
+  return sortByComputedKey(list,row=>comparable(row?.[key]),sortDir.value)
 })
 const pageCount = computed(() => pageSizeValue.value > 0 ? Math.max(1, Math.ceil(filteredRows.value.length / pageSizeValue.value)) : 1)
 const pagedRows = computed(() => {
@@ -81,7 +80,10 @@ function toggleSort(col) {
   else { sortKey.value = col.key; sortDir.value = 'asc' }
 }
 
-watch([search, pageSizeValue], () => { page.value = 1 })
+watch(()=>props.pageSize,value=>{pageSizeValue.value=value})
+watch(()=>props.searchable,value=>{if(!value)search.value=''})
+watch(resolvedColumns,cols=>{if(sortKey.value&&!cols.some(c=>c.key===sortKey.value&&c.sortable!==false))sortKey.value=''})
+watch([search, pageSizeValue, sortKey, sortDir], () => { page.value = 1 })
 watch(pageCount, (count) => { if (page.value > count) page.value = count })
 watch(() => props.rows.length, () => { if (page.value > pageCount.value) page.value = pageCount.value })
 </script>
@@ -89,25 +91,25 @@ watch(() => props.rows.length, () => { if (page.value > pageCount.value) page.va
 <template>
   <div v-if="rows.length" class="data-table-shell">
     <div v-if="searchable || rows.length > pageSizeValue" class="table-tools">
-      <input v-if="searchable" v-model="search" class="input table-search" :placeholder="searchPlaceholder" aria-label="Filter table rows" type="search" />
+      <div v-if="searchable" class="atlas-table-filter"><input v-model="search" class="input table-search" :placeholder="searchPlaceholder" aria-label="Filter table rows" type="search" /><button v-if="search" type="button" class="btn btn-soft btn-sm" @click="search=''">Clear</button></div>
       <div class="table-tools-right">
-        <span class="table-range">{{ rangeLabel }}</span>
+        <span class="table-range" role="status">{{ rangeLabel }}</span>
         <select v-if="rows.length > 5" v-model.number="pageSizeValue" class="select table-page-size" aria-label="Rows per page">
           <option :value="5">5 rows</option><option :value="10">10 rows</option><option :value="25">25 rows</option><option :value="50">50 rows</option><option :value="0">All</option>
         </select>
       </div>
     </div>
-    <div class="table-wrap">
+    <div v-if="filteredRows.length" class="table-wrap" role="region" aria-label="Scrollable records" tabindex="0">
       <table class="data-table">
         <thead>
           <tr>
-            <th v-for="col in resolvedColumns" :key="col.key" scope="col" :class="{sortable: sortable && col.sortable !== false}" :aria-sort="sortKey===col.key ? (sortDir==='asc' ? 'ascending' : 'descending') : 'none'">
+            <th v-for="col in resolvedColumns" :key="col.key" scope="col" :class="{sortable: sortable && col.sortable !== false}" :aria-sort="sortable && sortKey===col.key ? (sortDir==='asc' ? 'ascending' : 'descending') : undefined">
               <button v-if="sortable && col.sortable !== false" type="button" class="table-sort-button" @click="toggleSort(col)" :aria-label="`Sort by ${col.label}, ${sortKey===col.key && sortDir==='asc'?'descending':'ascending'}`">
                 {{col.label}} <span class="sort-indicator" aria-hidden="true">{{sortKey===col.key ? (sortDir==='asc'?'↑':'↓') : '↕'}}</span>
               </button>
               <span v-else>{{col.label}}</span>
             </th>
-            <th v-if="$slots.actions" class="actions-col">Actions</th>
+            <th v-if="$slots.actions" scope="col" class="actions-col">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -120,10 +122,11 @@ watch(() => props.rows.length, () => { if (page.value > pageCount.value) page.va
         </tbody>
       </table>
     </div>
+    <div v-else class="table-empty" role="status">No matching records. <button type="button" class="btn btn-soft btn-sm" @click="search=''">Clear search</button></div>
     <div v-if="pageCount > 1" class="table-pagination">
-      <button class="btn btn-soft btn-sm" :disabled="page<=1" @click="page--">Previous</button>
-      <span>Page {{ page }} of {{ pageCount }}</span>
-      <button class="btn btn-soft btn-sm" :disabled="page>=pageCount" @click="page++">Next</button>
+      <button type="button" class="btn btn-soft btn-sm" :disabled="page<=1" @click="page--">Previous</button>
+      <span role="status">Page {{ page }} of {{ pageCount }}</span>
+      <button type="button" class="btn btn-soft btn-sm" :disabled="page>=pageCount" @click="page++">Next</button>
     </div>
   </div>
   <div v-else class="table-empty">{{ empty }}</div>

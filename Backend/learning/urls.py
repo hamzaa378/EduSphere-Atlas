@@ -7,6 +7,7 @@ urlpatterns = [
     path('notifications/preferences/',views.NotificationPreferenceView.as_view()),
     path('notifications/read-all/',views.NotificationReadAllView.as_view()),
     path('notifications/<int:notification_id>/read/',views.NotificationReadView.as_view()),
+    path('offerings/<int:offering_id>/delivery-readiness/',views.DeliveryReadinessView.as_view()),
     path('offerings/<int:offering_id>/path/',views.CoursePathView.as_view()),
     path('offerings/<int:offering_id>/progress-report/',views.LearningProgressReportView.as_view()),
     path('offerings/<int:offering_id>/modules/',views.ModulesView.as_view()),

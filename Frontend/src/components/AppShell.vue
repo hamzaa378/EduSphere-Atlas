@@ -1,5 +1,6 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import {drawerTabTarget,visibleDrawerControls} from '../utils/preview5dNavigation.js'
 import { useRoute } from 'vue-router'
 import { auth } from '../stores/auth.js'
 import StudioCommandPalette from './StudioCommandPalette.vue'
@@ -9,6 +10,21 @@ import {loadNavigationProfile,saveNavigationProfile,visibleNavigation} from '../
 
 const route = useRoute()
 const mobileOpen = ref(false)
+const mobileViewport=ref(false), sidebar=ref(null), menuButton=ref(null), drawerClose=ref(null)
+let viewportQuery, drawerGeneration=0
+function syncViewport(){mobileViewport.value=viewportQuery.matches;if(!mobileViewport.value)mobileOpen.value=false}
+function drawerKeys(event){
+  if(!mobileOpen.value||event.key!=='Tab')return
+  const target=drawerTabTarget(visibleDrawerControls(sidebar.value),document.activeElement,event.shiftKey)
+  if(target){event.preventDefault();target.focus()}
+}
+watch(mobileOpen,async opened=>{
+  const generation=++drawerGeneration
+  await nextTick()
+  if(generation!==drawerGeneration)return
+  if(opened&&mobileViewport.value)drawerClose.value?.focus()
+  else if(mobileViewport.value&&!commandOpen.value)menuButton.value?.focus()
+})
 const commandOpen = ref(false)
 const dark = ref(false)
 const compact = ref(false)
@@ -71,15 +87,17 @@ function toggleDensity() { savePreferences(username.value,{density:compact.value
 function toggleTheme() { savePreferences(username.value,{theme:dark.value?'light':'dark'});syncPreferences() }
 function onPreferenceChange(){syncPreferences()}
 function shortcut(event) {
+  if(document.querySelector('dialog[open]'))return
   const el = event.target
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); commandOpen.value = !commandOpen.value }
-  if (event.key === 'Escape') { commandOpen.value = false; mobileOpen.value = false }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); if(commandOpen.value)commandOpen.value=false;else openPalette();return }
+  if (event.key === 'Escape') { commandOpen.value = false; mobileOpen.value = false;return }
   if (event.key === '/' && !event.ctrlKey && !event.metaKey && !['INPUT','TEXTAREA','SELECT'].includes(el?.tagName) && !el?.isContentEditable) {event.preventDefault(); openPalette()}
 }
 function updateConnectivity() { online.value = navigator.onLine }
 watch(() => route.fullPath, () => {mobileOpen.value = false;commandOpen.value=false;navFilter.value='';refresh()})
 watch([username,role], () => {navFilter.value='';navigationProfile.value=loadNavigationProfile(username.value,role.value);refresh();syncPreferences()})
 onMounted(() => {
+  viewportQuery=window.matchMedia('(max-width: 800px)');syncViewport();viewportQuery.addEventListener('change',syncViewport)
   syncPreferences()
   updateConnectivity()
   window.addEventListener('keydown',shortcut)
@@ -89,6 +107,7 @@ onMounted(() => {
   window.addEventListener('edusphere:display-changed',onPreferenceChange)
 })
 onUnmounted(() => {
+  drawerGeneration++;viewportQuery?.removeEventListener('change',syncViewport)
   window.removeEventListener('keydown',shortcut)
   window.removeEventListener('online',updateConnectivity)
   window.removeEventListener('offline',updateConnectivity)
@@ -97,10 +116,11 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <a class="atlas-skip-link" href="#edusphere-main-content">Skip to main content</a>
+  <a :inert="mobileOpen||commandOpen" class="atlas-skip-link" href="#edusphere-main-content">Skip to main content</a>
   <div class="app-layout studio-shell" :class="{'studio-compact':compact}">
-    <button v-if="mobileOpen" type="button" class="mobile-backdrop" aria-label="Close navigation" @click="mobileOpen=false"></button>
-    <aside class="sidebar studio-sidebar" :class="{'sidebar-open':mobileOpen}">
+    <button v-if="mobileOpen" type="button" class="mobile-backdrop" aria-label="Close navigation" tabindex="-1" @click="mobileOpen=false"></button>
+    <aside id="atlas-main-navigation" ref="sidebar" class="sidebar studio-sidebar" :class="{'sidebar-open':mobileOpen}" :inert="commandOpen||(mobileViewport&&!mobileOpen)" :role="mobileOpen?'dialog':undefined" :aria-modal="mobileOpen?'true':undefined" aria-label="Workspace navigation" @keydown="drawerKeys">
+      <button v-if="mobileOpen" ref="drawerClose" type="button" class="atlas-drawer-close" @click="mobileOpen=false">Close navigation ×</button>
       <RouterLink class="brand studio-brand" :to="home" @click="mobileOpen=false"><span class="brand-mark">e<span class="studio-mark-dot">.</span></span><span><strong>edusphere</strong><small>YOUR LEARNING OS</small></span></RouterLink>
       <div class="role-chip"><span class="studio-live-dot"></span>{{roleLabel}} workspace</div>
       <div class="studio-navigation"><div class="phase49-nav-search"><button type="button" class="atlas-nav-mode" :aria-pressed="navigationProfile==='all'" @click="changeNavigation">{{navigationProfile==='all'?'All tools shown':'Core navigation'}} · {{navigationProfile==='all'?'Show fewer':'Show all'}}</button><small>Search and Ctrl+K always include all authorized pages.</small></div><label class="phase49-nav-search"><span>Find a page</span><input v-model="navFilter" type="search" placeholder="Filter navigation…" aria-label="Filter navigation pages"></label><p v-if="!sections.length" class="phase49-nav-search">No matching pages.</p>
@@ -112,11 +132,11 @@ onUnmounted(() => {
       <RouterLink v-if="workspace.recent?.offering_id" class="studio-side-continue" :to="`/offerings/${workspace.recent.offering_id}`" @click="mobileOpen=false"><span class="studio-side-eyebrow">CONTINUE WHERE YOU LEFT OFF</span><strong>{{workspace.recent.course_name}}</strong><span>{{workspace.recent.course_code || 'Course'}} <span aria-hidden="true">↗</span></span></RouterLink>
       <div class="studio-sidebar-bottom"><div class="user-mini"><div class="avatar" aria-hidden="true">{{username.slice(0,1).toUpperCase()}}</div><div class="studio-user-text"><strong>{{username}}</strong><span>{{roleLabel}}</span></div><button class="studio-logout" type="button" aria-label="Sign out" title="Sign out" @click="auth.logout()">↗</button></div></div>
     </aside>
-    <div class="app-main studio-main">
+    <div class="app-main studio-main" :inert="mobileOpen||commandOpen">
       <header class="topbar studio-topbar">
-        <button type="button" class="mobile-menu" aria-label="Open menu" :aria-expanded="mobileOpen" @click="mobileOpen=true">☰</button>
-        <div class="studio-page-label"><span>YOUR WORKSPACE /</span><strong>{{activeTitle}}</strong></div>
-        <div class="topbar-actions studio-header-actions"><span class="studio-header-date">{{today}}</span><button type="button" class="studio-search-launch" aria-label="Search pages, keyboard shortcut Control K" @click="openPalette"><span aria-hidden="true">⌕</span><span>Jump to anything</span><kbd>Ctrl K</kbd></button><button type="button" class="studio-density-btn" :aria-expanded="guideOpen" aria-label="Help with this page" title="Page help" @click="guideOpen=!guideOpen">?</button><button type="button" class="studio-density-btn" :aria-pressed="compact" :aria-label="compact ? 'Comfortable spacing' : 'Compact spacing'" @click="toggleDensity">{{compact ? '▣' : '▤'}}</button><button type="button" class="studio-theme-btn" :aria-label="dark ? 'Switch to light mode' : 'Switch to dark mode'" :aria-pressed="dark" @click="toggleTheme">{{dark ? '☀' : '☾'}}</button><span v-if="!online" class="studio-offline" role="status">Offline</span><slot name="actions"/></div>
+        <button ref="menuButton" type="button" class="mobile-menu" aria-controls="atlas-main-navigation" aria-label="Open menu" :aria-expanded="mobileOpen" @click="mobileOpen=true">☰</button>
+        <div class="studio-page-label"><span>YOUR WORKSPACE /</span><strong><slot name="title">{{activeTitle}}</slot></strong></div>
+        <div class="topbar-actions studio-header-actions"><span class="studio-header-date">{{today}}</span><button type="button" class="studio-search-launch" aria-label="Search pages, keyboard shortcut Control K" @click="openPalette"><span class="atlas-search-glyph" aria-hidden="true">⌕</span><span>Jump to anything</span><kbd>Ctrl K</kbd></button><button type="button" class="studio-density-btn" :aria-expanded="guideOpen" aria-label="Help with this page" title="Page help" @click="guideOpen=!guideOpen">?</button><button type="button" class="studio-density-btn" :aria-pressed="compact" :aria-label="compact ? 'Comfortable spacing' : 'Compact spacing'" @click="toggleDensity">{{compact ? '▣' : '▤'}}</button><button type="button" class="studio-theme-btn" :aria-label="dark ? 'Switch to light mode' : 'Switch to dark mode'" :aria-pressed="dark" @click="toggleTheme">{{dark ? '☀' : '☾'}}</button><span v-if="!online" class="studio-offline" role="status">Offline</span><slot name="actions"/></div>
       </header>
       <p v-if="guideOpen" class="p24-context-help" role="status">{{routeGuide}} <button type="button" aria-label="Dismiss page help" @click="guideOpen=false">×</button></p>
       <main id="edusphere-main-content" tabindex="-1" class="page-content studio-page"><slot /></main>

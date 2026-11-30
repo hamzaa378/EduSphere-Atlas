@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import AppShell from '../../components/AppShell.vue'
+import GradebookMatrix from '../../components/GradebookMatrix.vue'
 import AcademicDraftComposer from '../../components/AcademicDraftComposer.vue'
 import { gradebookRows,gradebookCSV } from '../../utils/phase32Academic.js'
 import { filterGradeRows, missingCells } from '../../utils/phase51Gradebook.js'
@@ -13,10 +14,11 @@ const isInstructor = computed(() => auth.state.user?.role === 'INSTRUCTOR')
 const offerings = ref([]), offeringId = ref(''), targetId = ref('')
 const error = ref(''), message = ref(''), busy = ref(false), drafts = ref([]), gradebook = ref(null)
 const missingPolicy = ref('exclude'), gradeFilter = ref(''), enrollmentFocus = ref(''), gradeDetail = ref(null)
+const matrixOpen=ref(false)
 const gradeStatus=ref('ALL'), missingComponent=ref(''), gradeOrder=ref('ID')
 const visibleGrades = computed(() => filterGradeRows(gradebookRows(gradebook.value,gradeFilter.value),gradeStatus.value,missingComponent.value,gradeOrder.value))
 let gradeGeneration=0, gradeEpoch=-1
-function clearGrade(){gradeGeneration++;gradeEpoch=-1;gradebook.value=null;gradeDetail.value=null;enrollmentFocus.value='';gradeStatus.value='ALL';missingComponent.value='';markId.value='';proposed.value='';reason.value=''}
+function clearGrade(){matrixOpen.value=false;gradeGeneration++;gradeEpoch=-1;gradebook.value=null;gradeDetail.value=null;enrollmentFocus.value='';gradeStatus.value='ALL';missingComponent.value='';markId.value='';proposed.value='';reason.value=''}
 watch([offeringId,missingPolicy],clearGrade,{flush:'sync'})
 watch(()=>auth.state.user,clearGrade,{flush:'sync'})
 watch(enrollmentFocus,()=>{gradeDetail.value=null;markId.value='';proposed.value='';reason.value=''},{flush:'sync'})
@@ -188,6 +190,8 @@ onMounted(()=>{if(isAdmin.value)loadApprovals();else run(loadOfferings)})
             <button class="btn btn-secondary" type="button" :disabled="busy" @click="showGradeDetail">Inspect breakdown</button>
             <button class="btn btn-soft" type="button"  :disabled="!visibleGrades.length||busy" @click="downloadGradebook">Export filtered private CSV</button>
           </div>
+          <button type="button" class="btn btn-soft" :aria-expanded="matrixOpen" @click="matrixOpen=!matrixOpen">{{matrixOpen?'Hide':'Show'}} assessment marks matrix</button>
+          <GradebookMatrix v-if="matrixOpen" :rows="visibleGrades" :components="gradebook.coverage?.components||[]" @inspect="enrollmentFocus=String($event);showGradeDetail()" />
           <p>{{visibleGrades.length}} of {{gradebook.students.length}} enrollments shown.</p><table class="data-table" style="width:100%"><thead><tr><th>Enrollment ID</th><th>Student ID</th><th>Weighted percentage</th><th>Observed weight</th><th>Complete</th><th>Missing marks</th><th>Review</th></tr></thead><tbody>
             <tr v-for="row in visibleGrades" :key="row.enrollment_id"><td>{{row.enrollment_id}}</td><td>{{row.student_id}}</td><td>{{row.percentage ?? 'Not available'}}{{row.percentage===null?'':'%'}}</td><td>{{row.observed_weight}}%</td><td>{{row.complete?'Yes':'No'}}</td><td>{{missingCells(row)}}</td><td><button type="button" class="btn btn-soft btn-sm" :disabled="busy" @click="enrollmentFocus=String(row.enrollment_id);showGradeDetail()">Inspect</button></td></tr>
           </tbody></table>

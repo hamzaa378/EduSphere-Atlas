@@ -1,5 +1,6 @@
 <script setup>
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
+import { filterMaterials } from '../../utils/lmsActivityFilters.js'
 import SectionCard from '../SectionCard.vue'
 import DataTable from '../DataTable.vue'
 import FileUrlField from '../FileUrlField.vue'
@@ -11,6 +12,8 @@ import { MATERIAL_TYPES, displayLabel } from '../../utils/format.js'
 const props=defineProps({offeringId:Number,materials:{type:Array,default:()=>[]},canCreate:Boolean,blockedMessage:{type:String,default:''}})
 const emit=defineEmits(['refresh'])
 const pending=ref(false)
+const query=ref(''),typeFilter=ref('ALL')
+const filtered=computed(()=>filterMaterials(props.materials,{query:query.value,type:typeFilter.value}))
 const form=reactive({material_title:'',material_type:'PDF',material_url:''})
 async function create(){if(form.material_url && !safeExternalUrl(form.material_url)){toast.error('Use a valid http:// or https:// resource URL.');return}pending.value=true;try{await api.materials.create({offering_id:props.offeringId,...form});toast.success('Material created.');Object.assign(form,{material_title:'',material_type:'PDF',material_url:''});emit('refresh')}catch(e){toast.error(e.message)}finally{pending.value=false}}
 </script>
@@ -26,7 +29,9 @@ async function create(){if(form.material_url && !safeExternalUrl(form.material_u
     </form>
   </SectionCard>
   <SectionCard title="Course materials">
-    <DataTable :rows="materials" :columns="[{key:'material_title',label:'Title'},{key:'material_type',label:'Material type'},{key:'uploaded_at',label:'Uploaded'},{key:'material_url',label:'Resource'}]">
+    <div class="form-grid form-grid-3"><label class="field">Find a resource<input v-model="query" type="search" class="input" placeholder="Resource title" /></label><label class="field">Material type<select v-model="typeFilter" class="select"><option value="ALL">All types</option><option v-for="t in MATERIAL_TYPES" :key="t" :value="t">{{displayLabel(t)}}</option></select></label></div>
+    <p class="help" role="status">{{filtered.length}} of {{materials.length}} resources</p>
+    <DataTable :rows="filtered" :searchable="false" :columns="[{key:'material_title',label:'Title'},{key:'material_type',label:'Material type'},{key:'uploaded_at',label:'Uploaded'},{key:'material_url',label:'Resource'}]">
       <template #cell-material_type="{value}"><StatusBadge :value="value" /></template><template #cell-material_url="{ value }"><a v-if="safeExternalUrl(value)" :href="safeExternalUrl(value)" target="_blank" rel="noopener noreferrer" class="table-link">Open resource</a><span v-else>—</span></template>
     </DataTable>
   </SectionCard>

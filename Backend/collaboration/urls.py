@@ -2,6 +2,8 @@ from django.urls import path
 from . import views
 urlpatterns = [
     path('offerings/<int:offering_id>/', views.CommunityView.as_view()),
+    path('offerings/<int:offering_id>/topics/', views.TopicPageView.as_view()),
+    path('offerings/<int:offering_id>/topics/<int:post_id>/replies/', views.ThreadPageView.as_view()),
     path('offerings/<int:offering_id>/posts/', views.PostsView.as_view()),
     path('posts/<int:post_id>/status/', views.PostStatusView.as_view()),
     path('offerings/<int:offering_id>/study-items/', views.StudyItemsView.as_view()),

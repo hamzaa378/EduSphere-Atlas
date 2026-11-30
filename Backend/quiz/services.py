@@ -401,6 +401,24 @@ class QuizService:
         return {'quiz_id':int(quiz_id),'quiz_title':quiz['quiz_title'],**report}
 
     @staticmethod
+    def authoring_layout(user_role, instructor_id, quiz_id):
+        """Staff-only static layout, not a generated or live student attempt."""
+        require_role(user_role, [Roles.INSTRUCTOR, Roles.ADMIN])
+        validate_positive_integer(quiz_id, 'quiz_id')
+        quiz_id = int(quiz_id)
+        quiz = get_quiz_context(quiz_id)
+        if not quiz:
+            raise NotFoundError('Quiz not found.')
+        if user_role == Roles.INSTRUCTOR and not instructor_owns_offering(instructor_id, quiz['offering_id']):
+            raise PermissionDeniedError('Instructor is not assigned to this quiz.')
+        from .authoring_plan import layout_preview
+        return {'quiz_id': quiz_id, 'quiz_title': quiz['quiz_title'],
+                'duration_minutes': quiz.get('duration_minutes'),
+                'draw_count': quiz.get('question_draw_count'),
+                'randomize_questions': quiz.get('randomize_questions'),
+                'questions': layout_preview(get_quiz_content_rows(quiz_id, include_correct=False))}
+
+    @staticmethod
     def question_pool(user_role, instructor_id, quiz_id):
         quiz=QuizService._authorized_practice_pool(user_role,instructor_id,quiz_id)
         items=list_quiz_pool_items(int(quiz_id))
@@ -614,6 +632,61 @@ class QuizService:
             activity_description=f"QUESTION_ID={question_id};CREATED",
         )
         return {"message": "Question created successfully", "question_type": question_type, "question_id": question_id}
+
+    @staticmethod
+    @atomic_oracle
+    def duplicate_static_question(user_role, user_id, instructor_id, source_question_id, new_text=None):
+        """Independent static copy, not an attempt, quiz membership, or version-family edit."""
+        require_role(user_role, [Roles.INSTRUCTOR, Roles.ADMIN])
+        validate_positive_integer(source_question_id, 'source_question_id')
+        source_id = int(source_question_id)
+        source = get_question(source_id)
+        if not source:
+            raise NotFoundError('Source question not found.')
+        if user_role == Roles.INSTRUCTOR and not question_access_for_instructor(source_id, instructor_id, user_id, edit=False):
+            raise PermissionDeniedError('Question is outside your authorized question bank.')
+        kind = source['question_type']
+        if kind == 'CODING' or source.get('variant_config'):
+            raise ValidationError('Use the existing coding copy workflow or author a fresh variant configuration. Static copying does not remap variant option IDs.')
+        if kind not in ('MCQ_SINGLE','MCQ_MULTI','TRUE_FALSE','MATCHING','ORDERING','NUMERICAL','SHORT_TEXT','FILL_BLANK','LONG_TEXT'):
+            raise ValidationError('Unsupported static question type.')
+        text = source['question_text'] if new_text is None else new_text
+        if not isinstance(text, str) or not text.strip() or len(text) > 11500:
+            raise ValidationError('Provide nonblank question text of at most 11500 characters.')
+        if not QuizService.question_readiness(user_role, instructor_id, user_id, source_id)['ready']:
+            raise ValidationError('Resolve source question readiness issues before copying.')
+        options = get_question_options(source_id, include_correct=True)
+        # Structural validation also checks matching pairs and ordering uniqueness.
+        from .assessment_readiness import evaluate
+        rows = [dict(o, question_id=source_id, question_type=kind, question_order=1, question_marks=1) for o in options]
+        if not rows:
+            rows = [dict(question_id=source_id, question_type=kind, question_order=1, question_marks=1, option_id=None)]
+        if evaluate(rows, official=False, attempts_started=False)['issues']:
+            raise ValidationError('Source question has inconsistent answer structure.')
+        rule = get_numeric_rule(source_id) if kind == 'NUMERICAL' else None
+        keywords = get_keywords(source_id) if kind in ('SHORT_TEXT','FILL_BLANK','LONG_TEXT') else []
+        kwargs = {}
+        if kind == 'TRUE_FALSE':
+            correct = next(o for o in options if o['is_correct'] == 'Y')
+            label = str(correct['option_text']).strip().upper()
+            if label not in ('YES','NO') or {str(o['option_text']).strip().upper() for o in options} != {'YES','NO'}:
+                raise ValidationError('Only standard Yes/No true-false options can be copied.')
+            kwargs['true_false_correct'] = label
+        elif kind in ('MCQ_SINGLE','MCQ_MULTI'):
+            kwargs['options'] = [{'text':o['option_text'],'correct':o['is_correct']=='Y'} for o in options]
+        created = QuizService.create_question(user_id, text, kind, **kwargs)
+        new_id = int(created['question_id'])
+        if kind in ('MATCHING','ORDERING'):
+            for o in options:
+                create_question_option(new_id, o['option_text'], o['is_correct'], o['option_order'], o.get('match_side'), o.get('match_key'))
+        if rule:
+            set_numeric_rule(new_id, rule['expected_value'], rule['tolerance'])
+        for k in keywords:
+            add_keyword(new_id, k['keyword_order'], k['keyword_text'])
+        if source.get('topic_tag'):
+            if set_question_topic(new_id, source['topic_tag']) != 1:
+                raise BusinessRuleError('Could not copy question topic.')
+        return {'question_id':new_id,'source_question_id':source_id,'message':'Independent static question created. Review the copied answer configuration before attaching.'}
 
     @staticmethod
     @atomic_oracle
@@ -1076,14 +1149,17 @@ class QuizService:
             solution = validate_submission({'language': language, 'code': code}, config['languages'])
             if not solution['code'].strip():
                 raise ValidationError('Enter a non-empty reference program.')
+            case_results = []
             score, passed, note = evaluate_code(
-                question['coding_config'], json.dumps(solution), Decimal('100'))
+                question['coding_config'], json.dumps(solution), Decimal('100'),
+                instructor_diagnostics=case_results)
         except CodingConfigurationError as exc:
             raise ValidationError(str(exc)) from exc
         except JudgeUnavailable as exc:
             raise BusinessRuleError('Judge is temporarily unavailable; reference check did not complete.') from exc
         return {'all_passed': bool(passed), 'weighted_percent': float(score),
                 'summary': note, 'total_cases': len(config['tests']),
+                'case_results': case_results, 'diagnostics_available': bool(case_results),
                 'saved': False, 'official_marks_updated': False}
 
     @staticmethod

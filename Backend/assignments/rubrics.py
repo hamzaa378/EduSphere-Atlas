@@ -55,7 +55,7 @@ def normalize_rubric(value, *, required_total=None):
     if required_total is not None and total != points(required_total, 'Assignment maximum', zero=False):
         raise ValidationError('Rubric criteria must sum exactly to the assignment maximum.')
     normalized = {'criteria': result, 'max_points': float(total)}
-    if len(json.dumps(normalized, separators=(',',':'))) > 3900:
+    if len(json.dumps(normalized)) > 3900:
         raise ValidationError('Rubric configuration exceeds the supported size.')
     return normalized
 

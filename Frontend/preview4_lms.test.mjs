@@ -1,0 +1,18 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {filterActivities,filterMaterials,assignmentReviewLink} from './src/utils/lmsActivityFilters.js'
+import {snapshotExamples,exampleVerdict} from './src/utils/studioExampleBatch.js'
+const rows=[{assignment_id:1,assignment_title:'Trees',is_practice:'Y',submission_mode:'CODE_ONLY'},{assignment_id:2,assignment_title:'Tree report',is_practice:'N',submission_mode:'ANY'},{assignment_id:3,assignment_title:'Web design',is_practice:'N',web_project_mode:'Y'}]
+test('activity filters combine title, type and format without changing source',()=>{
+ assert.deepEqual(filterActivities(rows,{kind:'GRADED',query:'TREE',format:'ANY'}).map(x=>x.assignment_id),[2]);assert.equal(rows.length,3)
+ assert.deepEqual(filterActivities(rows,{format:'WEB_PROJECT'}).map(x=>x.assignment_id),[3]);assert.equal(filterActivities(rows,{kind:'PRACTICE',format:'ANY'}).length,0)
+})
+test('quiz title filter and empty result',()=>{assert.equal(filterActivities([{quiz_title:'Midterm',is_practice:'N'}],{query:'mid',titleKey:'quiz_title'}).length,1);assert.deepEqual(filterActivities(null),[])})
+test('resource type and title filters',()=>{const rows=[{material_title:'Week 1',material_type:'PDF'},{material_title:'Week 1',material_type:'VIDEO'}];assert.deepEqual(filterMaterials(rows,{query:' WEEK ',type:'PDF'}),[rows[0]]);assert.deepEqual(filterMaterials(rows,{type:'OTHER'}),[])})
+test('review link limits IDs and rejects injected path',()=>{assert.equal(assignmentReviewLink(12,4),'/offerings/12?tab=assignments&review_assignment=4');for(const invalid of ['1&tab=foo',0,-1,1.2,'01',2147483648])assert.equal(assignmentReviewLink(12,invalid),null)})
+test('examples capture independent snapshots and reject oversized inputs',()=>{const source=[{input:'1',expected:'2',comparison:'numeric'}];const snapshot=snapshotExamples(source);source[0].expected='3';assert.equal(snapshot[0].expected_output,'2');assert.throws(()=>snapshotExamples([{input:'é'.repeat(2049)}]));assert.throws(()=>snapshotExamples([]));assert.throws(()=>snapshotExamples([{comparison:'invalid'}]));assert.throws(()=>snapshotExamples([{expected:'a'.repeat(4097)}]))})
+test('sample verdict uses selected comparison and requires successful execution',()=>{for(const [mode,expected,actual] of [['exact','abc','abc\n'],['tokens','a b','a\nb'],['unordered_tokens','a b a','b a a'],['numeric','1','1.0000001']])assert.equal(exampleVerdict({status:'success',stdout:actual},{comparison:mode,expected_output:expected}),'pass');assert.equal(exampleVerdict({status:'timeout',stdout:'1'},{expected_output:'1'}),'execution-error');assert.equal(exampleVerdict({status:'success',stdout:'2'},{expected_output:'1'}),'mismatch')})
+test('course and grading route guards are wired',()=>{const course=readFileSync(new URL('./src/views/OfferingWorkspaceView.vue',import.meta.url),'utf8');const assignment=readFileSync(new URL('./src/components/workspace/WorkspaceAssignmentsTab.vue',import.meta.url),'utf8');assert.match(course,/epoch===getAuthEpoch\(\)/);assert.match(course,/CourseDeliveryReadiness v-if="isInstructor\|\|isAdmin"/);assert.match(assignment,/props\.assignments\.find\(a=>String\(a\.assignment_id\)===raw\)/);assert.match(assignment,/auth\.state\.user\?\.role!==\'INSTRUCTOR\'/)})
+
+test('grade selection rejects stale async submission lists',()=>{const source=readFileSync(new URL('./src/components/workspace/WorkspaceRosterGradingTab.vue',import.meta.url),'utf8');assert.match(source,/ticket===submissionGeneration&&epoch===getAuthEpoch\(\)/);assert.match(source,/if\(!current\(\)\)return/);assert.match(source,/studentId!==''/);assert.match(source,/flush:'sync'/)})

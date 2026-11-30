@@ -12,6 +12,8 @@ from database.query import fetch_all, fetch_one, execute
 from database.connection import oracle_transaction
 from database.schema import object_name as table
 
+from learning.readiness import locked_modules, summarize_path
+
 MAX_MODULES, MAX_LESSONS = 100, 5000
 
 
@@ -134,10 +136,9 @@ def path(user, offering_id):
             lesson['completed'] = int(lesson['lesson_id']) in completed
             mapping[mid]['lessons'].append(lesson)
     if student:
+        blocked = locked_modules(modules)
         for m in modules:
-            prereq = mapping.get(int(m['prerequisite_module_id'])) if m['prerequisite_module_id'] else None
-            m['locked'] = bool(m['prerequisite_module_id'] and (not prereq or not prereq['lessons'] or
-                                 any(not lesson['completed'] for lesson in prereq['lessons'])))
+            m['locked'] = int(m['module_id']) in blocked
             if m['locked']:
                 for lesson in m['lessons']:
                     lesson['body'] = ''
@@ -147,6 +148,13 @@ def path(user, offering_id):
     return {'offering_id': oid, 'modules': modules, 'completed_lessons': done,
             'total_lessons': total, 'completion_percent': round(100 * done / total) if total else 0,
             'is_student': student}
+
+
+def delivery_readiness(user, offering_id):
+    if _role(user) not in ('INSTRUCTOR', 'ADMIN'):
+        raise PermissionDeniedError('Only course staff may inspect delivery readiness.')
+    # path enforces assignment/role and returns the authorized offering only.
+    return summarize_path(path(user, offering_id))
 
 
 def create_module(user, offering_id, payload):
@@ -600,11 +608,18 @@ def dashboard(user):
        LEFT JOIN {table('EDU18_COMPLETION')} p ON p.LESSON_ID=l.LESSON_ID AND p.STUDENT_ID=e.STUDENT_ID
        WHERE e.STUDENT_ID=? AND e.ENROLLMENT_STATUS='ENROLLED'
        GROUP BY co.OFFERING_ID,c.COURSE_CODE,c.COURSE_NAME,g.WEEKLY_MINUTES
-       ORDER BY c.COURSE_CODE FETCH FIRST 100 ROWS ONLY''', (student_id,))
+       ORDER BY c.COURSE_CODE, co.OFFERING_ID FETCH FIRST 101 ROWS ONLY''', (student_id,))
+    truncated=len(rows)>100
+    rows=rows[:100]
     for row in rows:
         total=int(row.get('total_lessons') or 0)
-        row['completion_percent']=round(int(row.get('completed_lessons') or 0)*100/total) if total else 0
-    return {'courses':rows,'total_courses':len(rows)}
+        done=int(row.get('completed_lessons') or 0)
+        if not 0 <= done <= total:
+            raise BusinessRuleError('Inconsistent lesson completion counts.')
+        row['total_lessons']=total
+        row['completed_lessons']=done
+        row['completion_percent']=round(done*100/total) if total else 0
+    return {'courses':rows,'total_courses':len(rows),'truncated':truncated}
 
 
 def progress_report(user, offering_id):

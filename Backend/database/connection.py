@@ -223,7 +223,11 @@ def fetch_all(sql, params=()):
         try:
             cursor.execute(sql, params)
             rows = cursor.fetchall()
-            return [row_to_dict(cursor, row) for row in rows]
+            if not rows:
+                return []
+            # Cursor metadata is invariant for this result set. Normalize once.
+            columns = [col[0].lower() for col in cursor.description]
+            return [dict(zip(columns, row)) for row in rows]
         finally:
             cursor.close()
 
