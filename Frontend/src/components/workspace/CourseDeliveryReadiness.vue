@@ -28,6 +28,7 @@ async function load(){
   <p v-if="error" class="notice notice-error" role="alert">{{error}}</p>
   <template v-if="report">
    <p role="status">{{report.totals.modules}} modules · {{report.totals.drafts}} drafts · {{report.totals.scheduled}} scheduled · {{report.totals.lessons}} lessons · {{report.totals.modules_needing_review}} with suggestions</p>
+   <p v-if="report.truncated" class="notice notice-warning">Incomplete path coverage. This report is not a full readiness check.</p>
    <p class="help">{{report.note}}</p>
    <p v-if="!report.modules.length">No learning modules yet. Open Learning path to add one.</p>
    <details v-for="m in report.modules" :key="m.module_id" :open="m.issues.length>0">

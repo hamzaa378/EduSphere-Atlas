@@ -95,12 +95,15 @@ class CodingTests(unittest.TestCase):
         fake=types.ModuleType('quiz.auto_grader');fake.lock_quiz_enrollment=Mock()
         ns=load_funcs(ROOT/'services.py',('review_grading',),dict(Decimal=Decimal,InvalidOperation=InvalidOperation,ValidationError=ValidationError,BusinessRuleError=BusinessRuleError,PermissionDeniedError=PermissionDeniedError,NotFoundError=NotFoundError,Roles=Roles,require_role=require_role,get_grading_for_attempt=Mock(return_value=grading),get_quiz_context=Mock(return_value={'offering_id':7}),instructor_owns_offering=Mock(return_value=True),get_enrollment_context_for_quiz_attempt=Mock(return_value={'enrollment_id':12}),get_question_grades=Mock(return_value=grades),set_question_grade=Mock(return_value=1),update_grading_review=Mock(return_value=1),synchronize_quiz_component_mark=Mock(),log_activity=Mock()),'QuizService')
         # Execute original method with package context for its relative import.
+        from quiz.grading_revision import grading_revision, require_grading_revision
+        ns['require_grading_revision']=require_grading_revision
+        revision=grading_revision(grading,grades)
         ns['__package__']='quiz';fn=ns['review_grading'];long={'question_id':2,'marks_awarded':3,'feedback':'Good explanation'};code={'question_id':1,'marks_awarded':5,'feedback':'Alternative valid algorithm'}
         with patch.dict(sys.modules,{'quiz.auto_grader':fake}):
-            with self.assertRaises(ValidationError):fn(9,5,'INSTRUCTOR',2,question_reviews=[code])
-            self.assertEqual(fn(9,5,'INSTRUCTOR',2,question_reviews=[long])['final_marks'],5)
-            self.assertEqual(fn(9,5,'INSTRUCTOR',2,question_reviews=[long,code])['final_marks'],8)
-            with self.assertRaises(ValidationError):fn(9,5,'INSTRUCTOR',2,question_reviews=[long,dict(code,marks_awarded=6)])
+            with self.assertRaises(ValidationError):fn(9,5,'INSTRUCTOR',2,question_reviews=[code],expected_revision=revision)
+            self.assertEqual(fn(9,5,'INSTRUCTOR',2,question_reviews=[long],expected_revision=revision)['final_marks'],5)
+            self.assertEqual(fn(9,5,'INSTRUCTOR',2,question_reviews=[long,code],expected_revision=revision)['final_marks'],8)
+            with self.assertRaises(ValidationError):fn(9,5,'INSTRUCTOR',2,question_reviews=[long,dict(code,marks_awarded=6)],expected_revision=revision)
         ns['log_activity'].assert_called_once()
 
 if __name__=='__main__':unittest.main()

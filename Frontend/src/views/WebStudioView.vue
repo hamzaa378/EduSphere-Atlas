@@ -1,6 +1,7 @@
 <script setup>
 import {computed,onMounted,onUnmounted,ref,watch,nextTick} from 'vue'
-import { snapshotExamples, exampleVerdict } from '../utils/studioExampleBatch.js'
+import { snapshotExamples, exampleVerdict, runExampleBatch } from '../utils/studioExampleBatch.js'
+import {CONSOLE_PROJECT_FORMAT,MAX_PROJECT_IMPORT_BYTES,exportConsoleProject,importConsoleProject,modularStarter,firstExactDifference} from '../utils/consoleProject.js'
 import { getAuthEpoch } from '../services/http.js'
 import StudioProjectEditor from '../components/StudioProjectEditor.vue'
 import { useWorkspaceFullscreen } from '../utils/workspaceFullscreen.js'
@@ -106,7 +107,7 @@ const result=ref(null)
 const projectEditor=ref(null)
 const compilerMessages=computed(()=>parseCompilerDiagnostics(result.value?.stderr||problem.value))
 const testCases=ref([{input:'',expected:'',comparison:'exact'}])
-const testBusy=ref(false)
+const testBusy=ref(false),stopExamples=ref(false),exampleRunMessage=ref('')
 const testResults=ref([])
 const suiteJson=ref(''),suiteOpen=ref(false),suiteError=ref('')
 const suiteSummary=computed(()=>({passed:testResults.value.filter(r=>r.verdict==='pass').length,completed:testResults.value.length,total:testCases.value.length}))
@@ -121,29 +122,32 @@ function moveTestCase(index,delta){const to=index+delta;if(testBusy.value||to<0|
 function addTestCase(){if(testCases.value.length<3)testCases.value=[...testCases.value,{input:'',expected:'',comparison:'exact'}]}
 function removeTestCase(index){if(testCases.value.length>1)testCases.value=testCases.value.filter((_,i)=>i!==index)}
 let examplesGeneration=0
-async function runLocalTests(){
+async function runLocalTests(onlyIndex=null){
  if(busy.value||testBusy.value||libraryBusy.value||kind.value!=='console'||getAuthEpoch()!==ownerEpoch)return
- testBusy.value=true;testResults.value=[];problem.value=''
+ testBusy.value=true;stopExamples.value=false;exampleRunMessage.value='';testResults.value=[];problem.value=''
  const ticket=++examplesGeneration,epoch=getAuthEpoch(),runLanguage=language.value,profile=runtimeProfile.value
  const current=()=>ticket===examplesGeneration&&epoch===getAuthEpoch()
  try{
    const code=singleFile.value?source.value:encodeProject(runLanguage,source.value,helperFiles.value)
    const examples=snapshotExamples(testCases.value)
-   for(let i=0;i<examples.length;i++){
-     if(!current())break
-     const test=examples[i]
-     const response=await api.studio.run({language:runLanguage,code,input:test.input,runtime_profile:profile})
-     if(!current())break
+   const outcome=await runExampleBatch(examples,{current,shouldStop:()=>stopExamples.value,onlyIndex,
+    execute:test=>api.studio.run({language:runLanguage,code,input:test.input,runtime_profile:profile}),
+    onResult:(response,test,i)=>{
      const status=response?.status||'unavailable'
      const verdict=exampleVerdict(response,test)
-     testResults.value=[...testResults.value,{index:i+1,verdict,status,stdout:String(response?.stdout||'').slice(0,1500),stderr:String(response?.stderr||'').slice(0,1500)}]
+     const stdout=String(response?.stdout??''),stderr=String(response?.stderr??'')
+     testResults.value=[...testResults.value,{index:i+1,verdict,status,comparison:test.comparison,expected:test.expected_output,stdout:stdout.slice(0,4096),stderr:stderr.slice(0,4096),truncated:stdout.length>4096||stderr.length>4096,difference:verdict==='mismatch'&&test.comparison==='exact'?firstExactDifference(stdout,test.expected_output):null}]
      recordRun(response,false,{language:runLanguage,profile,operation:`example ${i+1}`})
-     if(status==='unavailable')break
+    }})
+   if(current()){
+    if(outcome.reason==='stopped')exampleRunMessage.value='Stopped after the current example; remaining examples were not run.'
+    else if(outcome.reason==='unavailable')exampleRunMessage.value='Judge unavailable; no further examples were dispatched.'
+    else if(onlyIndex!==null)exampleRunMessage.value=`Ran example ${onlyIndex+1} only. Results show this run, not the full suite.`
    }
- }catch(e){if(current())problem.value=e.message||'Local tests failed.'}
- finally{testBusy.value=false}
+ }catch(e){if(current()){problem.value=e.message||'Local tests failed.';exampleRunMessage.value='Example run interrupted; remaining examples were not run.'}}
+ finally{testBusy.value=false;stopExamples.value=false}
 }
-watch([sourceByLanguage,helpersByLanguage,language,fileMode,runtimeProfile,kind,testCases],()=>{examplesGeneration++;testResults.value=[]},{deep:true,flush:'sync'})
+watch([sourceByLanguage,helpersByLanguage,language,fileMode,runtimeProfile,kind,testCases],()=>{examplesGeneration++;testResults.value=[];exampleRunMessage.value=''},{deep:true,flush:'sync'})
 onUnmounted(()=>{examplesGeneration++;runGeneration++})
 const problem=ref('')
 const trace=ref(null)
@@ -529,6 +533,57 @@ const studioDraftKey=computed(()=>draftKey({username:auth.state.user?.username,r
 let studioSaveTimer=null,studioPending=null
 const initialStudioKey=studioDraftKey.value
 const studioOwnerCurrent=()=>!!initialStudioKey&&studioDraftKey.value===initialStudioKey&&getAuthEpoch()===ownerEpoch
+
+const consoleTransferOpen=ref(false),consoleTransferText=ref(''),consoleTransferError=ref('')
+let consoleReadGeneration=0
+function invalidateConsoleRead(){consoleReadGeneration++}
+const consoleTransferAllowed=()=>studioOwnerCurrent()&&kind.value==='console'&&!busy.value&&!libraryBusy.value&&!testBusy.value
+function currentConsoleProject(){
+ return {format:CONSOLE_PROJECT_FORMAT,language:language.value,fileMode:fileMode.value,main:source.value,files:singleFile.value?{}:JSON.parse(helperFiles.value),stdin:stdin.value,runtimeProfile:runtimeProfile.value,cases:testCases.value}
+}
+function downloadConsoleProject(){
+ if(!consoleTransferAllowed())return
+ try{downloadFile(exportConsoleProject(currentConsoleProject()),`edusphere-${language.value}-project.json`,'application/json;charset=utf-8');consoleTransferError.value=''}catch(e){consoleTransferError.value=e.message}
+}
+function copyConsoleProjectToEditor(){
+ if(!consoleTransferAllowed())return
+ try{consoleReadGeneration++;consoleTransferText.value=exportConsoleProject(currentConsoleProject());consoleTransferError.value=''}catch(e){consoleTransferError.value=e.message}
+}
+async function readConsoleProjectFile(event){
+ const file=event.target.files?.[0];event.target.value=''
+ if(!file||!consoleTransferAllowed())return
+ const ticket=++consoleReadGeneration,epoch=getAuthEpoch()
+ try{
+  if(file.size>MAX_PROJECT_IMPORT_BYTES)throw Error('Console project exceeds import limit.')
+  const text=await file.text()
+  if(ticket!==consoleReadGeneration||epoch!==getAuthEpoch()||!consoleTransferAllowed())return
+  importConsoleProject(text) // validate before offering to apply
+  consoleTransferText.value=text;consoleTransferError.value=''
+ }catch(e){if(ticket===consoleReadGeneration&&epoch===getAuthEpoch()&&consoleTransferAllowed())consoleTransferError.value=e.message}
+}
+function applyConsoleProject(candidate){
+ if(!consoleTransferAllowed())return
+ if(savedStudioDraft.value){consoleTransferError.value='Restore or discard the protected browser draft first.';return}
+ if(!window.confirm(`Replace ${candidate.language} scratch source and helper files, runtime, input and local examples? Other language source and web projects remain unchanged.`))return
+ // Candidate is fully validated before any editor state changes.
+ language.value=candidate.language;fileMode.value=candidate.fileMode
+ sourceByLanguage.value={...sourceByLanguage.value,[candidate.language]:candidate.main}
+ helpersByLanguage.value={...helpersByLanguage.value,[candidate.language]:JSON.stringify(candidate.files,null,2)}
+ stdin.value=candidate.stdin;runtimeProfile.value=candidate.runtimeProfile;testCases.value=candidate.cases
+ result.value=null;trace.value=null;problem.value='';testResults.value=[];exampleRunMessage.value=''
+ consoleTransferError.value='';draftMessage.value='Console scratch project loaded. Nothing was executed or submitted.'
+}
+function applyConsoleJson(){
+ if(!consoleTransferAllowed())return
+ try{applyConsoleProject(importConsoleProject(consoleTransferText.value))}catch(e){consoleTransferError.value=e.message}
+}
+function loadModularStarter(){
+ if(!consoleTransferAllowed())return
+ try{applyConsoleProject(modularStarter(language.value))}catch(e){consoleTransferError.value=e.message}
+}
+watch([studioDraftKey,kind],()=>{consoleReadGeneration++;consoleTransferText.value='';consoleTransferError.value='';consoleTransferOpen.value=false},{flush:'sync'})
+onUnmounted(()=>{consoleReadGeneration++})
+
 function cancelStudioSave(){if(studioSaveTimer)clearTimeout(studioSaveTimer);studioSaveTimer=null;studioPending=null}
 watch(studioDraftKey,()=>{cancelStudioSave();savedStudioDraft.value=null;runHistory.value=[];runGeneration++;examplesGeneration++;webGeneration++;result.value=null;testResults.value=[];trace.value=null;preview.value='';previewToken.value='';logs.value=[]},{flush:'sync'})
 function snapshotStudio(){
@@ -636,7 +691,7 @@ onUnmounted(()=>{webGeneration++;window.removeEventListener('message',onMessage)
 <template>
   <section ref="fullscreenTarget" class="ide-shell" :class="{'ide-theme-light':ideTheme==='light','ide-immersive':fullscreenActive}" aria-label="EduSphere integrated development environment" @keydown.capture="studioShortcut">
     <header class="ide-toolbar">
-      <div class="ide-brand"><span class="ide-brand-logo">◈</span><strong>EduSphere Studio</strong><span class="ide-version">Preview 4E · Studio workspace</span></div>
+      <div class="ide-brand"><span class="ide-brand-logo">◈</span><strong>EduSphere Studio</strong><span class="ide-version">Preview 7C · Studio workspace</span></div>
       <label class="ide-pick">Workspace
         <select v-model="kind" aria-label="Workspace type"><option value="console">Single / multi-file compiler</option><option value="web">Frontend technology</option></select>
       </label>
@@ -710,6 +765,15 @@ onUnmounted(()=>{webGeneration++;window.removeEventListener('message',onMessage)
         <div class="ide-tabbar"><span class="ide-tab-active">{{kind==='console' ? language.toUpperCase()+' · CODE EDITOR' : singleFile?'main.'+selectedWebMode.ext:activeWeb}}</span><span class="ide-tab-hint">{{singleFile?'Single file':'Project files'}} · Local scratch workspace</span></div>
         <template v-if="kind==='console'">
           <div class="p24-ide-starters"><label>Scratch example<select v-model="starterChoice" class="select" aria-label="Coding starter example"><option v-for="item in starterKinds" :key="item.value" :value="item.value">{{item.label}}</option></select></label><button class="ide-btn" type="button" :disabled="!starterSupported" @click="loadCodingStarter">Load example</button><span class="ide-output-info">Replaces current scratch source only after confirmation. Never submits work or runs hidden tests.</span></div><div class="ide-program-editor"><StudioProjectEditor fullscreen-status="Scratch workspace · not submitted to Oracle" ref="projectEditor" :diagnostics="compilerMessages" v-model="source" v-model:files-text="helperFiles" :language="language" :single-file="singleFile" :studio-theme="ideTheme" :trace="trace" :busy="busy" :debug-busy="busy" @run="compileAndRun(false)" @debug="bp=>compileAndRun(true,bp)" /></div>
+          <details class="ide-local-tests" :open="consoleTransferOpen" @toggle="consoleTransferOpen=$event.target.open" aria-label="Portable console project">
+            <summary>Portable console project · source, runtime and examples</summary>
+            <p class="ide-output-info">Load a multi-file function example with three test cases, or exchange a scratch project as JSON. Imports are validated and never executed automatically. Only the active language and layout are exported.</p>
+            <div class="ide-source-buttons"><button type="button" class="ide-btn" :disabled="busy||libraryBusy||testBusy||!!savedStudioDraft" @click="loadModularStarter">Load modular starter</button><button type="button" class="ide-btn" :disabled="busy||libraryBusy||testBusy" @click="downloadConsoleProject">Download console project</button><button type="button" class="ide-btn" :disabled="busy||libraryBusy||testBusy" @click="copyConsoleProjectToEditor">Copy project to JSON editor</button></div>
+            <label>Open project JSON <input type="file" accept=".json,application/json" :disabled="busy||libraryBusy||testBusy" @change="readConsoleProjectFile"/></label>
+            <textarea v-model="consoleTransferText" :disabled="busy||libraryBusy||testBusy" rows="5" :maxlength="MAX_PROJECT_IMPORT_BYTES" @input="invalidateConsoleRead" aria-label="Console project JSON" spellcheck="false"/>
+            <button type="button" class="ide-btn" :disabled="busy||libraryBusy||testBusy||!!savedStudioDraft||!consoleTransferText.trim()" @click="applyConsoleJson">Apply project JSON</button>
+            <p v-if="consoleTransferError" class="ide-error" role="alert">{{consoleTransferError}}</p>
+          </details>
           <div class="ide-library-panel" aria-label="Available language libraries">
             <span><strong>Package profile:</strong> {{runtimeProfile}} · {{currentLibraries.standard.join(', ')}}</span>
             <span v-if="language==='python'&&runtimeProfile==='data-science'">Optional: {{currentLibraries.optional.join(', ')}}. Requires a separately built, operator-enabled image.</span>
@@ -725,14 +789,15 @@ onUnmounted(()=>{webGeneration++;window.removeEventListener('message',onMessage)
               <label>Input <textarea v-model="item.input" :disabled="testBusy" rows="2" maxlength="4096" spellcheck="false" :aria-label="`Sample input ${i+1}`" /></label>
               <label>Expected output <textarea v-model="item.expected" :disabled="testBusy" rows="2" maxlength="4096" spellcheck="false" :aria-label="`Expected output ${i+1}`" /></label>
               <label>Comparison <select v-model="item.comparison" :disabled="testBusy"><option value="exact">Exact text</option><option value="tokens">Whitespace-insensitive</option><option value="unordered_tokens">Unordered tokens</option><option value="numeric">Numeric (default tolerance)</option></select></label>
-              <div class="ide-source-buttons"><button class="ide-btn" type="button" :disabled="i===0||testBusy" @click="moveTestCase(i,-1)">Move up</button><button class="ide-btn" type="button" :disabled="i===testCases.length-1||testBusy" @click="moveTestCase(i,1)">Move down</button><button class="ide-btn" type="button" :disabled="testCases.length===1||testBusy" @click="removeTestCase(i)">Remove</button></div>
+              <div class="ide-source-buttons"><button class="ide-btn" type="button" :disabled="i===0||testBusy" @click="moveTestCase(i,-1)">Move up</button><button class="ide-btn" type="button" :disabled="i===testCases.length-1||testBusy" @click="moveTestCase(i,1)">Move down</button><button class="ide-btn" type="button" :disabled="testCases.length===1||testBusy" @click="removeTestCase(i)">Remove</button><button class="ide-btn" type="button" :disabled="busy||libraryBusy||testBusy||!source.trim()" @click="runLocalTests(i)">Run this case</button></div>
             </div>
-            <div class="ide-source-buttons"><button type="button" class="ide-btn" :disabled="testCases.length>=3||testBusy" @click="addTestCase">Add case</button><button type="button" class="ide-btn ide-accent" :disabled="busy||libraryBusy||testBusy||!source.trim()" @click="runLocalTests">{{testBusy?'Testing…':'Run local examples'}}</button></div>
+            <div class="ide-source-buttons"><button type="button" class="ide-btn" :disabled="testCases.length>=3||testBusy" @click="addTestCase">Add case</button><button type="button" class="ide-btn ide-accent" :disabled="busy||libraryBusy||testBusy||!source.trim()" @click="runLocalTests()">{{testBusy?'Testing…':'Run local examples'}}</button><button v-if="testBusy" type="button" class="ide-btn" :disabled="stopExamples" @click="stopExamples=true">{{stopExamples?'Stopping after current…':'Stop after current'}}</button></div>
             <div class="ide-source-buttons"><button type="button" class="ide-btn" :disabled="testBusy" @click="suiteOpen=!suiteOpen">Suite JSON</button><button type="button" class="ide-btn" :disabled="testBusy" @click="downloadSuite">Download suite</button></div>
             <div v-if="suiteOpen" class="ide-project-tools"><p>Local examples are included in the browser draft. Paste a previously exported suite to import it. Never paste instructor hidden tests.</p><textarea v-model="suiteJson" :disabled="testBusy" rows="5" maxlength="160000" aria-label="Local example suite JSON" spellcheck="false"/><div class="ide-source-buttons"><button type="button" class="ide-btn" :disabled="testBusy" @click="exportSuiteToEditor">Copy current suite into editor</button><button type="button" class="ide-btn" :disabled="testBusy" @click="applySuite">Apply JSON suite</button></div></div>
             <p v-if="suiteError" class="ide-error" role="alert">{{suiteError}}</p>
+            <p v-if="exampleRunMessage" class="ide-output-info" role="status">{{exampleRunMessage}}</p>
             <p v-if="testResults.length" class="ide-output-info" role="status">{{suiteSummary.passed}} matched · {{suiteSummary.completed}} of {{suiteSummary.total}} completed</p>
-            <div v-for="item in testResults" :key="item.index" class="ide-test-result" :class="`is-${item.verdict}`" role="status"><strong>Test {{item.index}}: {{item.verdict==='pass'?'Matches expected output':item.verdict==='mismatch'?'Output differs':'Execution failed'}}</strong><span> · {{item.status}}</span><pre>{{item.stdout||'(no output)'}}</pre><pre v-if="item.stderr">{{item.stderr}}</pre></div>
+            <div v-for="item in testResults" :key="item.index" class="ide-test-result" :class="`is-${item.verdict}`" role="status"><strong>Test {{item.index}}: {{item.verdict==='pass'?'Matches expected output':item.verdict==='mismatch'?'Output differs':'Execution failed'}}</strong><span> · {{item.status}}</span><p>Comparison: {{item.comparison}}</p><div class="ide-output-label">EXPECTED OUTPUT</div><pre>{{item.expected||'(empty)'}}</pre><div class="ide-output-label">ACTUAL OUTPUT</div><pre>{{item.stdout||'(no output)'}}</pre><p v-if="item.difference">First exact mismatch: line {{item.difference.line}}, column {{item.difference.column}} (UTF-16 position).</p><p v-if="item.truncated">Displayed output shortened to 4096 characters; comparison uses the full returned output.</p><pre v-if="item.stderr">{{item.stderr}}</pre></div>
           </details>
         </template>
         <template v-else>

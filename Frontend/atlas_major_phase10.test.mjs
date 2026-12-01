@@ -15,7 +15,7 @@ test('course topic trajectory gets scoped authenticated response',()=>{
  const api=source('src/services/api.js')
  assert.match(api,/topicTrajectory:.*offerings\/\$\{encodeURIComponent\(offeringId\)\}\/topic-trajectory/)
  const student=source('src/components/StudioTopicTrajectory.vue')
- assert.match(student,/api.insights.topicTrajectory\(selected.value\)/)
+ assert.match(student,/api\.insights\.topicTrajectory\(c\.offering,controller\.signal\)/)
  assert.match(student,/released, closed practice quizzes/)
 })
 test('instructor topic progression warns about small cohorts',()=>{

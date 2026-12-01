@@ -272,14 +272,15 @@ def offering_analytics(principal, offering_id):
     quiz = fetch_one(f'''
         SELECT COUNT(DISTINCT q.QUIZ_ID) AS QUIZZES,
                COUNT(DISTINCT CASE WHEN qa.SUBMITTED_AT IS NOT NULL THEN qa.ATTEMPT_ID END) AS SUBMITTED_ATTEMPTS,
-               COUNT(DISTINCT g.GRADING_ID) AS GRADED_ATTEMPTS,
-               ROUND(AVG(CASE WHEN qa.SUBMITTED_AT IS NOT NULL AND g.MAX_MARKS > 0
+               COUNT(DISTINCT CASE WHEN qa.SUBMITTED_AT IS NOT NULL AND g.MAX_MARKS>0 AND g.FINAL_MARKS BETWEEN 0 AND g.MAX_MARKS THEN qa.ATTEMPT_ID END) AS GRADED_ATTEMPTS,
+               ROUND(AVG(CASE WHEN qa.SUBMITTED_AT IS NOT NULL AND g.MAX_MARKS > 0 AND g.FINAL_MARKS BETWEEN 0 AND g.MAX_MARKS
                     THEN (g.FINAL_MARKS/g.MAX_MARKS)*100 END),2) AS AVG_ATTEMPT_PERCENT
         FROM {object_name('QUIZ')} q
         LEFT JOIN {object_name('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=q.COMPONENT_ID
         LEFT JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
         LEFT JOIN {object_name('QUIZ_ATTEMPT')} qa ON qa.QUIZ_ID=q.QUIZ_ID
         LEFT JOIN {object_name('QUIZ_GRADING')} g ON g.ATTEMPT_ID=qa.ATTEMPT_ID
+            AND g.GRADING_STATUS IN ('AUTO_GRADED','REVIEWED','RELEASED')
         WHERE COALESCE(gs.OFFERING_ID,q.OFFERING_ID)=?''', (oid,))
 
     attendance = fetch_one(f'''
@@ -306,7 +307,7 @@ def offering_analytics(principal, offering_id):
         'attendance_absent': int(att.get('absent') or 0),
         'attendance_present_or_late_percent': (round(100 * int(att.get('attended') or 0)/recorded,2) if recorded else None),
         'definitions': {
-            'average_quiz_attempt_percent': 'Mean of graded submitted attempts; a student with multiple attempts contributes each graded attempt.',
+            'average_quiz_attempt_percent': 'Mean of valid recorded scores for submitted attempts, including provisional marks and retakes.',
             'attendance_present_or_late_percent': 'Present or late / all recorded attendance rows; excused attendance is included in the denominator.',
             'submission_versions': 'Includes resubmissions, excluding drafts.',
             'official_grade_impact': 'Read-only; no STUDENT_MARK or GPA changes.',
@@ -466,16 +467,17 @@ def offering_learning_trends(principal, offering_id):
         SELECT TO_CHAR(qa.SUBMITTED_AT,'IYYY-IW') AS WEEK_KEY,
                CASE WHEN q.COMPONENT_ID IS NULL THEN 'PRACTICE' ELSE 'GRADED' END AS QUIZ_KIND,
                COUNT(DISTINCT qa.ATTEMPT_ID) AS SUBMITTED_ATTEMPTS,
-               COUNT(DISTINCT g.GRADING_ID) AS SCORED_ATTEMPTS,
-               ROUND(AVG(CASE WHEN g.MAX_MARKS>0 THEN 100*g.FINAL_MARKS/g.MAX_MARKS END),2) AS MEAN_PERCENT
+               COUNT(DISTINCT CASE WHEN g.MAX_MARKS>0 AND g.FINAL_MARKS BETWEEN 0 AND g.MAX_MARKS THEN qa.ATTEMPT_ID END) AS SCORED_ATTEMPTS,
+               ROUND(AVG(CASE WHEN g.MAX_MARKS>0 AND g.FINAL_MARKS BETWEEN 0 AND g.MAX_MARKS THEN 100*g.FINAL_MARKS/g.MAX_MARKS END),2) AS MEAN_PERCENT
         FROM {object_name('QUIZ_ATTEMPT')} qa
         JOIN {object_name('QUIZ')} q ON q.QUIZ_ID=qa.QUIZ_ID
         LEFT JOIN {object_name('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=q.COMPONENT_ID
         LEFT JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
         LEFT JOIN {object_name('QUIZ_GRADING')} g ON g.ATTEMPT_ID=qa.ATTEMPT_ID
+            AND g.GRADING_STATUS IN ('AUTO_GRADED','REVIEWED','RELEASED')
         WHERE COALESCE(gs.OFFERING_ID,q.OFFERING_ID)=?
           AND qa.SUBMITTED_AT>=LOCALTIMESTAMP-INTERVAL '84' DAY
-          AND qa.SUBMITTED_AT IS NOT NULL
+          AND qa.SUBMITTED_AT<=LOCALTIMESTAMP
         GROUP BY TO_CHAR(qa.SUBMITTED_AT,'IYYY-IW'),
                  CASE WHEN q.COMPONENT_ID IS NULL THEN 'PRACTICE' ELSE 'GRADED' END
         ORDER BY WEEK_KEY, QUIZ_KIND
@@ -483,8 +485,7 @@ def offering_learning_trends(principal, offering_id):
     ''', (oid,))
     question_types = fetch_all(f'''
         SELECT qt.QUESTION_TYPE, COUNT(gq.QUESTION_ID) AS GRADED_RESPONSES,
-               ROUND(AVG(CASE WHEN gq.MAX_MARKS>0 THEN
-                   100*gq.MARKS_AWARDED/gq.MAX_MARKS END),2) AS MEAN_PERCENT
+               ROUND(AVG(100*gq.MARKS_AWARDED/gq.MAX_MARKS),2) AS MEAN_PERCENT
         FROM {object_name('QUIZ_QUESTION_GRADE')} gq
         JOIN {object_name('QUIZ_GRADING')} grading ON grading.GRADING_ID=gq.GRADING_ID
         JOIN {object_name('QUIZ_ATTEMPT')} qa ON qa.ATTEMPT_ID=grading.ATTEMPT_ID
@@ -494,6 +495,9 @@ def offering_learning_trends(principal, offering_id):
         LEFT JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
         WHERE COALESCE(gs.OFFERING_ID,q.OFFERING_ID)=?
           AND qa.SUBMITTED_AT>=LOCALTIMESTAMP-INTERVAL '84' DAY
+          AND qa.SUBMITTED_AT<=LOCALTIMESTAMP
+          AND grading.GRADING_STATUS IN ('AUTO_GRADED','REVIEWED','RELEASED')
+          AND gq.MAX_MARKS>0 AND gq.MARKS_AWARDED BETWEEN 0 AND gq.MAX_MARKS
         GROUP BY qt.QUESTION_TYPE
         ORDER BY GRADED_RESPONSES DESC FETCH FIRST 12 ROWS ONLY
     ''', (oid,))
@@ -512,7 +516,7 @@ def offering_learning_trends(principal, offering_id):
         } for r in question_types],
         'definitions': {
             'week': 'ISO week; 84-day trailing window, ordered oldest to newest.',
-            'mean_percent': 'Mean of scored attempt/response percentages, not official student GPA.',
+            'mean_percent': 'Mean of valid recorded scored attempt/response percentages, including provisional marks; not official student GPA.',
             'question_types': 'Question format categories, NOT academic-topic mastery.',
             'retakes': 'Each submitted attempt is counted separately; not unique students.',
         },
@@ -534,7 +538,8 @@ def offering_topic_mastery(principal, offering_id):
     is_student = principal.role == 'STUDENT'
     where = ["COALESCE(gs.OFFERING_ID,q.OFFERING_ID)=?",
              "qa.SUBMITTED_AT IS NOT NULL", "qt.TOPIC_TAG IS NOT NULL",
-             "g.GRADING_STATUS IN ('AUTO_GRADED','REVIEWED','RELEASED')"]
+             "g.GRADING_STATUS IN ('AUTO_GRADED','REVIEWED','RELEASED')",
+             "qqg.MAX_MARKS>0 AND qqg.MARKS_AWARDED BETWEEN 0 AND qqg.MAX_MARKS"]
     params = [oid]
     if is_student:
         where += ["qa.STUDENT_ID=?", "q.COMPONENT_ID IS NULL",
@@ -616,8 +621,9 @@ def offering_topic_trajectory(principal, offering_id):
     is_student = principal.role == 'STUDENT'
     conditions = ["COALESCE(gs.OFFERING_ID,q.OFFERING_ID)=?",
                   "qa.SUBMITTED_AT >= LOCALTIMESTAMP - INTERVAL '84' DAY",
-                  "qa.SUBMITTED_AT IS NOT NULL", "qt.TOPIC_TAG IS NOT NULL",
-                  "g.GRADING_STATUS IN ('AUTO_GRADED','REVIEWED','RELEASED')"]
+                  "qa.SUBMITTED_AT<=LOCALTIMESTAMP", "qt.TOPIC_TAG IS NOT NULL",
+                  "g.GRADING_STATUS IN ('AUTO_GRADED','REVIEWED','RELEASED')",
+                  "qqg.MAX_MARKS>0 AND qqg.MARKS_AWARDED BETWEEN 0 AND qqg.MAX_MARKS"]
     params = [oid]
     if is_student:
         conditions.extend(["qa.STUDENT_ID=?", "q.COMPONENT_ID IS NULL",
@@ -643,10 +649,10 @@ def offering_topic_trajectory(principal, offering_id):
         GROUP BY qt.TOPIC_TAG, TO_CHAR(qa.SUBMITTED_AT,'IYYY-IW'),
                  CASE WHEN q.COMPONENT_ID IS NULL THEN 'PRACTICE' ELSE 'GRADED' END
         ORDER BY WEEK_KEY, TOPIC, KIND
-        FETCH FIRST 250 ROWS ONLY
+        FETCH FIRST 251 ROWS ONLY
     ''',tuple(params))
     result=[]
-    for row in rows:
+    for row in rows[:250]:
         learners=int(row.get('student_count') or 0)
         suppressed = not is_student and learners < 3
         result.append({
@@ -657,7 +663,7 @@ def offering_topic_trajectory(principal, offering_id):
                             else float(row['mean_percent']),
             'suppressed':suppressed,
         })
-    return {'offering_id':oid,'window_days':84,'rows':result,'truncated':len(rows)>=250,
+    return {'offering_id':oid,'window_days':84,'rows':result,'truncated':len(rows)>250,
             'scope':'PRIVATE_RELEASED_PRACTICE' if is_student else 'INSTRUCTOR_COHORT',
             'note':('Read-only weekly topic averages; retakes count separately. '
                     'Instructor aggregates are hidden for fewer than three students. '

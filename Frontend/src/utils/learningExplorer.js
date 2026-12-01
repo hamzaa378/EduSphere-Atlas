@@ -11,7 +11,7 @@ export function moduleState(module, instructor = false) {
   if (instructor) return module?.status === 'DRAFT' ? 'draft' : 'published'
   if (module?.locked) return 'locked'
   const { completed, total } = moduleProgress(module)
-  if (total > 0 && completed === total) return 'completed'
+  if (!module?.lessons_truncated && total > 0 && completed === total) return 'completed'
   if (completed > 0) return 'in-progress'
   return 'not-started'
 }

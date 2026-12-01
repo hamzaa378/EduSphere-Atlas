@@ -13,7 +13,7 @@ class Response:
 class ResponseProtocol(unittest.TestCase):
     def setUp(self):
         rest = types.ModuleType('rest_framework')
-        rest.status = types.SimpleNamespace()
+        rest.status = types.SimpleNamespace(HTTP_409_CONFLICT=409)
         views = types.ModuleType('rest_framework.views')
         views.exception_handler = lambda exc, context: context['response']
         responses = types.ModuleType('core.responses')
@@ -42,3 +42,8 @@ class ResponseProtocol(unittest.TestCase):
     def test_unhandled_still_delegates(self):
         with patch.object(self.handler.logger,'exception'):
             self.assertIsNone(self.handler.edusphere_exception_handler(ValueError(),{'response':None}))
+
+    def test_grading_conflict_http_409(self):
+        result=self.handler.edusphere_exception_handler(self.handler.GradingConflictError('Reload grade.'),{})
+        self.assertEqual(result.status_code,409)
+        self.assertEqual(result.data['error_code'],'GradingConflictError')

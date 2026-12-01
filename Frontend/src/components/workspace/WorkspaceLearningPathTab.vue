@@ -1,10 +1,11 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { courseResourceLink } from '../../utils/lmsNavigation.js'
 import { api } from '../../services/api.js'
 import { toast } from '../../stores/toast.js'
 import { auth } from '../../stores/auth.js'
+import { getAuthEpoch } from '../../services/http.js'
 import { exploreModules, nextLesson, moduleProgress, moduleState, learningSyllabusCsv } from '../../utils/learningExplorer.js'
 import LessonComposer from '../LessonComposer.vue'
 import LessonDocument from '../LessonDocument.vue'
@@ -20,6 +21,7 @@ const scheduleDraft=ref({}),copySource=ref(''),copyPreview=ref(null),sourceClass
 const blueprintDraft=ref(null),blueprintPreview=ref(null),blueprintBusy=ref(false),blueprintMessage=ref('')
 function downloadBlueprint(){
  try{
+  if(data.value.modules_truncated||data.value.lessons_truncated)throw Error('Incomplete learning path cannot be exported as a complete blueprint.')
   const content=JSON.stringify(exportLearningBlueprint(visible.value),null,2)
   const url=URL.createObjectURL(new Blob([content],{type:'application/json'}))
   const a=document.createElement('a');a.href=url;a.download=`edusphere-learning-blueprint-${props.offeringId}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)
@@ -52,7 +54,7 @@ async function previewCopy(){copyPreview.value=null;error.value='';if(!copySourc
 async function commitCopy(){if(!copyPreview.value||!copySource.value||copyBusy.value)return;if(!confirm(`Copy ${copyPreview.value.module_count} modules and ${copyPreview.value.lesson_count} lessons as drafts? This cannot be undone automatically.`))return;copyBusy.value=true;try{await api.learning.copyLearningPath(props.offeringId,Number(copySource.value),false);toast.success('Course learning path copied as drafts. No official assessment or grade data copied.');copyPreview.value=null;await load()}catch(e){error.value=e.message}finally{copyBusy.value=false}}
 const searchModules=ref(''),moduleFilter=ref('all')
 const copyTargets=ref({})
-const goalMinutes=ref(120),savingGoal=ref(false),report=ref(null),reportError=ref('')
+const goalMinutes=ref(120),savingGoal=ref(false),goalReady=ref(false),pathReady=ref(false),report=ref(null),reportError=ref('')
 const instructor=computed(()=>props.isInstructor && auth.state.user?.role==='INSTRUCTOR')
 const visible = computed(()=>data.value.modules || [])
 const filteredModules=computed(()=>exploreModules(visible.value,{query:searchModules.value,filter:moduleFilter.value,instructor:instructor.value}))
@@ -66,37 +68,42 @@ function exportSyllabus(){
   const a=document.createElement('a');a.href=url;a.download=`edusphere-learning-path-${props.offeringId}.csv`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
 const allDone = computed(()=>visible.value.reduce((n,m)=>n+m.lessons.filter(l=>l.completed).length,0))
+let loadGeneration=0, disposed=false
+const scope=()=>({offering:props.offeringId,user:auth.state.user,epoch:getAuthEpoch()})
+const sameScope=c=>!disposed&&c.offering===props.offeringId&&c.user===auth.state.user&&c.epoch===getAuthEpoch()
 async function load(){
-  loading.value=true;error.value=''
+  const c=scope(), generation=++loadGeneration
+  const current=()=>sameScope(c)&&generation===loadGeneration
+  loading.value=true;pathReady.value=false;goalReady.value=false;error.value='';report.value=null;reportError.value=''
   try{
-    data.value=await api.learning.path(props.offeringId)
-    if(instructor.value){
-      try{report.value=await api.learning.progressReport(props.offeringId);reportError.value=''}
-      catch(e){reportError.value=e.message||'Completion report unavailable.'}
-    }
-    if(props.isStudent){
-      const current=await api.learning.goal(props.offeringId)
-      goalMinutes.value=current.weekly_minutes || 120
-    }
-  }catch(e){error.value=e.message||'Cannot load learning path.'}
-  finally{loading.value=false}
+    const path=await api.learning.path(c.offering)
+    if(!current())return
+    data.value=path
+    pathReady.value=true;loading.value=false
+    const jobs=[]
+    if(instructor.value)jobs.push(api.learning.progressReport(c.offering).then(value=>{if(current())report.value=value}).catch(e=>{if(current())reportError.value=e.message||'Completion report unavailable.'}))
+    if(props.isStudent)jobs.push(api.learning.goal(c.offering).then(value=>{if(current()){goalMinutes.value=value.weekly_minutes||120;goalReady.value=true}}).catch(e=>{if(current())reportError.value=e.message||'Study goal unavailable.'}))
+    await Promise.all(jobs)
+  }catch(e){if(current()){data.value={modules:[],total_lessons:0,completed_lessons:0,completion_percent:0};error.value=e.message||'Cannot load learning path.'}}
+  finally{if(current())loading.value=false}
 }
 async function mutate(task, successMessage){
-  busy.value=true;error.value=''
-  try{await task();toast.success(successMessage);await load()}
-  catch(e){error.value=e.message||'Change was not saved.'}
-  finally{busy.value=false}
+  if(busy.value||disposed)return false
+  const c=scope();busy.value=true;error.value=''
+  try{await task();if(!sameScope(c))return false;toast.success(successMessage);await load();return sameScope(c)&&!error.value}
+  catch(e){if(sameScope(c))error.value=e.message||'Change was not saved.';return false}
+  finally{if(sameScope(c))busy.value=false}
 }
 async function addModule(){
-  await mutate(()=>api.learning.createModule(props.offeringId,{
+  const saved=await mutate(()=>api.learning.createModule(props.offeringId,{
     title:title.value,description:description.value,outcome_label:outcome.value,
     prerequisite_module_id:prereq.value||null,publish_at:publishAt.value||null
   }),'Draft module created.')
-  if(!error.value){title.value='';description.value='';outcome.value='';prereq.value='';publishAt.value=''}
+  if(saved){title.value='';description.value='';outcome.value='';prereq.value='';publishAt.value=''}
 }
 async function addLesson(mid){
-  await mutate(()=>api.learning.createLesson(mid,{title:lessonTitle.value,body:lessonBody.value,resource_path:lessonResource.value||null}),'Lesson added.')
-  if(!error.value){lessonTitle.value='';lessonBody.value='';lessonResource.value='';selected.value=null}
+  const saved=await mutate(()=>api.learning.createLesson(mid,{title:lessonTitle.value,body:lessonBody.value,resource_path:lessonResource.value||null}),'Lesson added.')
+  if(saved){lessonTitle.value='';lessonBody.value='';lessonResource.value='';selected.value=null}
 }
 function bulkItems(){return bulkTitles.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map(title=>({title}))}
 async function validateBulk(mid){
@@ -111,8 +118,8 @@ async function commitBulk(mid){
   const lessons=bulkItems()
   if(lessons.length!==bulkPreview.value.valid_count){error.value='Lesson list changed. Preview it again.';bulkPreview.value=null;return}
   if(!confirm(`Create ${lessons.length} unpublished lessons in this module?`))return
-  await mutate(()=>api.learning.bulkLessons(mid,lessons,false),'Lessons created in draft module.')
-  if(!error.value){bulkTitles.value='';bulkPreview.value=null;bulkTarget.value=null}
+  const saved=await mutate(()=>api.learning.bulkLessons(mid,lessons,false),'Lessons created in draft module.')
+  if(saved){bulkTitles.value='';bulkPreview.value=null;bulkTarget.value=null}
 }
 async function publish(module){
   if(!confirm(`Publish ${module.title}? Published modules cannot return to draft.`))return
@@ -126,8 +133,8 @@ async function updateModule(module){
 async function updateLesson(lesson){
   if(editLessonId.value!==lesson.lesson_id)return
   if(!editLessonTitle.value.trim()){error.value='Lesson title is required.';return}
-  await mutate(()=>api.learning.updateLesson(lesson.lesson_id,{title:editLessonTitle.value,body:editLessonBody.value,resource_path:editLessonResource.value||null}),'Lesson saved.')
-  if(!error.value)cancelLessonEdit()
+  const saved=await mutate(()=>api.learning.updateLesson(lesson.lesson_id,{title:editLessonTitle.value,body:editLessonBody.value,resource_path:editLessonResource.value||null}),'Lesson saved.')
+  if(saved)cancelLessonEdit()
 }
 async function duplicateLesson(lesson, currentModule){
   const target=Number(copyTargets.value[lesson.lesson_id]||currentModule)
@@ -151,29 +158,33 @@ async function complete(lesson){
     lesson.completed?'Lesson marked incomplete.':'Lesson completed.')
 }
 async function saveGoal(){
-  savingGoal.value=true
-  try{await api.learning.saveGoal(props.offeringId,Number(goalMinutes.value));toast.success('Weekly goal saved.')}
-  catch(e){error.value=e.message||'Goal was not saved.'}
-  finally{savingGoal.value=false}
+  if(!goalReady.value||savingGoal.value||disposed)return
+  const c=scope();savingGoal.value=true
+  try{await api.learning.saveGoal(c.offering,Number(goalMinutes.value));if(sameScope(c))toast.success('Weekly goal saved.')}
+  catch(e){if(sameScope(c))error.value=e.message||'Goal was not saved.'}
+  finally{if(sameScope(c))savingGoal.value=false}
 }
 function pathLink(path){return courseResourceLink(path,props.offeringId)}
 onMounted(()=>{load();if(instructor.value)api.academics.instructorOfferings().then(items=>{sourceClasses.value=(Array.isArray(items)?items:(items?.results||[])).filter(x=>Number(x.offering_id)!==Number(props.offeringId))}).catch(()=>{})})
-watch(()=>props.offeringId,()=>{cancelLessonEdit();load()})
+watch(()=>[props.offeringId,auth.state.user],()=>{loadGeneration++;data.value={modules:[],total_lessons:0,completed_lessons:0,completion_percent:0};report.value=null;goalMinutes.value=120;goalReady.value=false;pathReady.value=false;savingGoal.value=false;busy.value=false;cancelLessonEdit();if(auth.state.user)load()},{flush:'sync'})
+onBeforeUnmount(()=>{disposed=true;loadGeneration++})
 </script>
 <template>
 <section class="phase18-path">
   <div class="page-heading"><div><div class="eyebrow">LEARNING JOURNEY · PHASE 18</div><h2>Course learning path</h2><p>Follow the modules in order. Instructors publish content when it is ready.</p></div><button class="btn btn-secondary" :disabled="busy||loading" @click="load">Refresh</button></div>
   <p v-if="error" class="notice notice-error" role="alert">{{error}}</p>
   <div v-if="loading" class="notice notice-info">Loading modules…</div>
-  <template v-else>
+  <template v-else-if="pathReady">
+    <p v-if="data.modules_truncated||data.lessons_truncated" class="notice notice-warning" role="status">This learning path exceeds the retrieval limit. Progress, recommendations and exports cover returned lessons only. Incomplete prerequisite modules cannot unlock dependent content.</p>
     <div v-if="isStudent" class="card" style="padding:20px;margin-bottom:20px">
       <div class="phase18-flex"><div><h3>My progress</h3><p class="help">{{allDone}} of {{data.total_lessons}} lessons completed · {{data.completion_percent}}%</p></div>
         <label>Weekly study goal (minutes)
-          <input v-model.number="goalMinutes" class="input" type="number" min="30" max="1800" step="15" style="max-width:150px" />
-        </label><button class="btn btn-secondary" :disabled="savingGoal" @click="saveGoal">Save goal</button></div>
+          <input v-model.number="goalMinutes" class="input" type="number" min="30" max="1800" step="15" style="max-width:150px" :disabled="!goalReady||savingGoal" />
+        </label><button class="btn btn-secondary" :disabled="!goalReady||savingGoal" @click="saveGoal">Save goal</button></div>
+      <p v-if="!goalReady" class="help">Study goal not yet available.</p>
       <progress :value="data.completed_lessons" :max="Math.max(1,data.total_lessons)" style="width:100%" :aria-label="`Completed ${data.completed_lessons} of ${data.total_lessons} lessons`" />
       <p v-if="recommendedLesson" class="help" aria-live="polite"><strong>Continue next:</strong> {{recommendedLesson.moduleTitle}} → {{recommendedLesson.lessonTitle}}. Find it below to resume your work.</p>
-      <p v-else-if="data.total_lessons && data.completed_lessons===data.total_lessons" class="help">All currently visible lessons are complete.</p>
+      <p v-else-if="!data.modules_truncated&&!data.lessons_truncated&&data.total_lessons && data.completed_lessons===data.total_lessons" class="help">All currently visible lessons are complete.</p>
       <p class="help">Completion is based on lessons you mark complete, not proof of assessment mastery. Your target is a planning goal, not tracked study time.</p>
     </div>
     <div v-if="instructor && report" class="card" style="padding:18px;margin-bottom:16px">
@@ -204,7 +215,7 @@ watch(()=>props.offeringId,()=>{cancelLessonEdit();load()})
     <section v-if="instructor" class="section-card" aria-label="Portable learning blueprints">
       <h3>Portable course content blueprint</h3>
       <p class="help">Export structured modules, prerequisites and lesson bodies. No student records, grades, question answers, deadlines, or source-class resource links are included. Imports create drafts in an empty class only.</p>
-      <div v-if="visible.length" class="phase18-actions"><button class="btn btn-secondary" type="button" @click="downloadBlueprint">Export learning blueprint JSON</button></div>
+      <div v-if="visible.length" class="phase18-actions"><button class="btn btn-secondary" type="button" @click="downloadBlueprint" :disabled="data.modules_truncated||data.lessons_truncated">Export learning blueprint JSON</button></div>
       <div v-else class="form-grid"><label class="field">Import a blueprint JSON file<input class="input" type="file" accept=".json,application/json" :disabled="blueprintBusy" @change="chooseBlueprint"/></label><div class="phase18-actions"><button class="btn btn-secondary" type="button" :disabled="blueprintBusy||!blueprintDraft" @click="previewBlueprint">Validate on server</button><button class="btn btn-primary" type="button" :disabled="blueprintBusy||!blueprintPreview" @click="commitBlueprint">Create draft content</button></div></div>
       <p v-if="blueprintMessage" class="help" role="status">{{blueprintMessage}}</p>
       <p v-if="blueprintPreview" class="help">{{blueprintPreview.module_count}} modules · {{blueprintPreview.lesson_count}} lessons · destination empty</p>
@@ -219,9 +230,10 @@ watch(()=>props.offeringId,()=>{cancelLessonEdit();load()})
     <p v-if="!visible.length" class="notice notice-info">No published modules are available yet. Instructors can build the first module here.</p>
     <p v-if="visible.length && !filteredModules.length" class="notice notice-info">No modules match your search and filter.</p>
     <div v-for="(module,index) in filteredModules" :key="module.module_id" class="section-card phase18-module">
-      <div class="phase18-flex"><div><span class="eyebrow">MODULE {{index+1}} · {{module.status}}</span><h3>{{module.title}}</h3><p class="help">{{stateLabel(module)}} · {{modulePercent(module)}}% of lessons marked complete</p><p>{{module.description}}</p><p v-if="module.outcome_label" class="help">Outcome: {{module.outcome_label}}</p><p v-if="module.publish_at" class="help">Scheduled visibility: {{new Date(module.publish_at).toLocaleString()}}</p><p v-if="module.prerequisite_module_id" class="help">Prerequisite module #{{module.prerequisite_module_id}}</p></div>
+      <div class="phase18-flex"><div><span class="eyebrow">MODULE {{index+1}} · {{module.status}}</span><h3>{{module.title}}</h3><p class="help">{{stateLabel(module)}} · {{modulePercent(module)}}% of {{module.lessons_truncated?'returned lessons':'lessons'}} marked complete</p><p>{{module.description}}</p><p v-if="module.outcome_label" class="help">Outcome: {{module.outcome_label}}</p><p v-if="module.publish_at" class="help">Scheduled visibility: {{new Date(module.publish_at).toLocaleString()}}</p><p v-if="module.prerequisite_module_id" class="help">Prerequisite module #{{module.prerequisite_module_id}}</p></div>
         <div v-if="instructor" class="phase18-actions"><button class="btn btn-soft btn-sm" :disabled="busy" @click="updateModule(module)">Edit title</button><button class="btn btn-soft btn-sm" :disabled="busy" @click="cloneModule(module)">Copy module</button><label v-if="module.status==='DRAFT'" class="p24-schedule-field">Visible from<input :value="draftSchedule(module)" @input="scheduleDraft[module.module_id]=$event.target.value" type="datetime-local" class="input" :aria-label="`Visibility date for ${module.title}`" /></label><button v-if="module.status==='DRAFT'" class="btn btn-soft btn-sm" :disabled="busy" @click="saveSchedule(module)">Save schedule</button><button v-if="module.status==='DRAFT'" class="btn btn-primary btn-sm" :disabled="busy" @click="publish(module)">Publish</button></div>
       </div>
+      <p v-if="module.lessons_truncated" class="notice notice-warning">Only part of this module is available in the current response.</p>
       <div v-if="module.locked" class="notice notice-info">Complete the prerequisite module before these lessons become available.</div>
       <div v-else-if="!module.lessons.length" class="help">No lessons in this module yet.</div>
       <div v-else class="phase18-lessons"><article v-for="(lesson,lessonIndex) in module.lessons" :key="lesson.lesson_id" class="phase18-lesson"><div class="phase18-flex"><div><strong>{{lesson.title}}</strong><div class="phase18-lesson-body"><LessonDocument :text="lesson.body||''" /></div><RouterLink v-if="pathLink(lesson.resource_path)" :to="lesson.resource_path" class="btn btn-soft btn-sm">Open related course section</RouterLink></div><div class="phase18-actions"><template v-if="instructor && module.status==='DRAFT'">

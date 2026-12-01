@@ -94,3 +94,15 @@ class AssessmentReportView(InsightView):
     def get(self, request, offering_id):
         from .preview5c import assessment_report
         return Response(assessment_report(request.user, offering_id))
+
+
+class ProgrammingReportView(InsightView):
+    def get(self, request, offering_id):
+        from .preview7e import programming_report
+        return Response(programming_report(request.user, offering_id))
+
+
+class PrivatePracticeHistoryView(InsightView):
+    def get(self, request, offering_id):
+        from .preview7e import private_practice_history
+        return Response(private_practice_history(request.user, offering_id))

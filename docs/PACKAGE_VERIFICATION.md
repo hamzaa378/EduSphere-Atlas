@@ -83,3 +83,19 @@ See [Preview 6B](PREVIEW_6B.md) for the batched planning queries, query-count co
 ## Preview 6C frontend progressive loading
 
 See [Preview 6C](PREVIEW_6C.md) for source changes, request-count model and verification boundaries. All 750 Preview 6B hashes verified. Backend, database and judge source unchanged. Full Windows build deferred.
+
+## Preview 7A quiz workflow hardening
+
+See [Preview 7A](PREVIEW_7A.md). Baseline 758 hashes verified. Final portable gate: 1,196 backend executions (40 discovery groups plus separately rerun answer-key suite after timeout), 590 frontend tests, 114 Vue SFCs, six installer checks. Native Oracle concurrency, production compilation and live acceptance deferred. Database and judge sources unchanged.
+
+## Preview 7B grading revision and release validation
+
+See [Preview 7B](PREVIEW_7B.md). All 760 baseline hashes verified. Final portable backend gate: 1,220 executions in two batches, 597 frontend tests, 114 Vue SFCs, six installer checks. Native concurrency and browser acceptance deferred. Database and judge sources unchanged.
+
+## Preview 7E academic analytics and longitudinal practice history
+
+See [Preview 7E](PREVIEW_7E.md). All 772 Preview 7D manifest hashes matched. Portable gate: 1,250 backend executions, 635 frontend tests, 115 Vue SFCs and six installer checks. Existing database and Docker judge sources unchanged. Native Oracle query execution and plans, production compilation and live acceptance deferred.
+
+## Consolidated Preview 7
+
+See [Preview 7 consolidated](PREVIEW_7_CONSOLIDATED.md). Release metadata and native acceptance tooling only; 7E application behavior unchanged. Native gate requires 1,250 backend executions, 635 frontend tests, 115 Vue SFCs, six installer checks, 25 existing native judge scenarios and 30 modular starter case outcomes.

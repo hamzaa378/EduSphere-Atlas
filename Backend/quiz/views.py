@@ -556,6 +556,7 @@ class QuizGradingDetailView(NoStoreQuizAPIView):
             final_marks=request.data.get("final_marks"),
             notes=request.data.get("notes"),
             question_reviews=request.data.get("question_reviews"),
+            expected_revision=request.data.get("expected_revision"),
         )
         return Response({"success": True, "data": result})
 
@@ -584,6 +585,7 @@ class QuizGradingReleaseView(NoStoreQuizAPIView):
             instructor_id=request.user.instructor_id,
             user_role=request.user.role,
             attempt_id=attempt_id,
+            expected_revision=request.data.get("expected_revision"),
         )
         return Response({"success": True, "data": result})
 

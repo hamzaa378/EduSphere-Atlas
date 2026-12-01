@@ -32,6 +32,7 @@ from core.validators import validate_required, validate_positive_integer
 from assignments.repository import get_component, instructor_owns_offering
 from academics.repository import student_has_offering
 
+from .grading_revision import grading_revision, require_grading_revision, validate_release_snapshot
 from .variants import (validate_variant_config, build_variant, parse_snapshot, require_snapshot,
                        validate_choice_variant_config, build_choice_variant)
 from .auto_grader import auto_grade_attempt, synchronize_quiz_component_mark, load_responses
@@ -1541,6 +1542,13 @@ class QuizService:
         validate_positive_integer(attempt_id, "attempt_id")
         validate_positive_integer(question_id, "question_id")
 
+        # Reject foreign attempts before acquiring their row lock. Recheck
+        # ownership and finalization once the lock has actually been acquired.
+        attempt = get_attempt(int(attempt_id))
+        if not attempt:
+            raise NotFoundError("Quiz attempt not found.")
+        if int(attempt["student_id"]) != int(student_id):
+            raise PermissionDeniedError("This quiz attempt belongs to another student.")
         # Serializes student autosave and submission under the same parent row.
         attempt = lock_attempt_for_answer_update(int(attempt_id))
         if not attempt:
@@ -1630,10 +1638,12 @@ class QuizService:
             if not isinstance(selected_option_ids, list):
                 raise ValidationError("selected_option_ids must be a list.")
             allowed = {int(o["option_id"]) for o in get_question_options(int(question_id))}
-            try:
-                selections = [int(value) for value in selected_option_ids]
-            except (TypeError, ValueError) as exc:
-                raise ValidationError("Selected option IDs must be integers.") from exc
+            # Do not silently coerce booleans or fractional option identifiers.
+            if len(selected_option_ids) > len(allowed):
+                raise ValidationError("Too many selected options.")
+            for value in selected_option_ids:
+                validate_positive_integer(value, "option_id")
+            selections = [int(value) for value in selected_option_ids]
             if len(selections) != len(set(selections)) or any(i not in allowed for i in selections):
                 raise ValidationError("Duplicate or invalid selected option.")
             if q["question_type"] != "MCQ_MULTI" and len(selections) > 1:
@@ -1684,6 +1694,7 @@ class QuizService:
         }
 
     @staticmethod
+    @atomic_oracle
     def add_response_option(
         student_id,
         user_role,
@@ -1701,9 +1712,22 @@ class QuizService:
             raise PermissionDeniedError(
                 "This quiz response belongs to another student."
             )
-        if response.get("submitted_at") is not None:
+        # All answer writes, including this legacy append route, use the same
+        # parent lock as replacement/autosave and finalization.
+        attempt_id = int(response["attempt_id"])
+        attempt = lock_attempt_for_answer_update(attempt_id)
+        if not attempt:
+            raise NotFoundError("Quiz attempt not found.")
+        if int(attempt["student_id"]) != int(student_id):
+            raise PermissionDeniedError("This quiz attempt belongs to another student.")
+        if attempt.get("submitted_at") is not None:
             raise BusinessRuleError("This quiz attempt has already been submitted.")
-        state = get_attempt_submission_state(int(response["attempt_id"]))
+        response = get_response(int(response_id))
+        if not response or int(response["attempt_id"]) != attempt_id:
+            raise NotFoundError("Quiz response not found.")
+        if int(response["student_id"]) != int(student_id):
+            raise PermissionDeniedError("This quiz response belongs to another student.")
+        state = get_attempt_submission_state(attempt_id)
         if not state or state.get("submission_state") != "READY":
             raise BusinessRuleError("This quiz attempt has expired or closed.")
 
@@ -1715,7 +1739,27 @@ class QuizService:
                 "Selected option does not belong to the response question."
             )
 
-        add_response_option(response_id, option_id)
+        question_id = int(response["question_id"])
+        question = get_question(question_id)
+        if not question or question.get("question_type") not in ("MCQ_SINGLE", "MCQ_MULTI", "TRUE_FALSE"):
+            raise ValidationError("This response does not accept choice options.")
+        quiz_id = int(attempt["quiz_id"])
+        if not question_belongs_to_quiz(quiz_id, question_id):
+            raise ValidationError("Question does not belong to this quiz.")
+        quiz = get_quiz(quiz_id)
+        if not quiz:
+            raise NotFoundError("Quiz not found.")
+        if quiz.get("question_draw_count") is not None:
+            snapshot = read_attempt_variant_snapshot(attempt_id)
+            selected = read_selected_question_ids(snapshot.get("variant_snapshot") if snapshot else None, required=True)
+            if question_id not in selected:
+                raise PermissionDeniedError("This question is not in your attempt.")
+        existing = {int(row["option_id"]) for row in get_selected_options(int(response_id))}
+        if int(option_id) in existing:
+            return {"message": "Response option added successfully"}
+        if existing and question["question_type"] != "MCQ_MULTI":
+            raise ValidationError("Only one option can be selected for this question.")
+        add_response_option(int(response_id), int(option_id))
         return {"message": "Response option added successfully"}
 
     @staticmethod
@@ -1731,19 +1775,28 @@ class QuizService:
                 "This quiz attempt belongs to another student."
             )
 
-        # Preflight the same Oracle rules used by PR_SUBMIT_QUIZ_ATTEMPT.
-        # This avoids the misleading UTF-16/SystemError produced when some
-        # Oracle ODBC driver versions cannot decode a raised application error.
-        state = get_attempt_submission_state(int(attempt_id))
-        if not state:
-            raise NotFoundError("Quiz attempt not found.")
-        submission_state = state["submission_state"]
-        if submission_state == "ALREADY_SUBMITTED":
-            raise BusinessRuleError("Quiz attempt has already been submitted.")
-        # Expiry locks *answers*, not finalization. The approved database tables
-        # remain unchanged; deploy the companion PR_SUBMIT_QUIZ_ATTEMPT patch.
-
-        submit_quiz_attempt(attempt_id)
+        # Commit finalization before invoking the potentially slow coding judge.
+        # Re-read under the same parent lock used by every student answer write.
+        with oracle_transaction():
+            attempt = lock_attempt_for_answer_update(int(attempt_id))
+            if not attempt:
+                raise NotFoundError("Quiz attempt not found.")
+            if int(attempt["student_id"]) != int(student_id):
+                raise PermissionDeniedError("This quiz attempt belongs to another student.")
+            state = get_attempt_submission_state(int(attempt_id))
+            if not state:
+                raise NotFoundError("Quiz attempt not found.")
+            if attempt.get("submitted_at") is not None or state["submission_state"] == "ALREADY_SUBMITTED":
+                raise BusinessRuleError("Quiz attempt has already been submitted.")
+            if state["submission_state"] not in ("READY", "DURATION_EXPIRED", "QUIZ_CLOSED"):
+                raise BusinessRuleError("Quiz attempt cannot be finalized in its current state.")
+            # Expiry prevents further answer writes, not finalization of saved answers.
+            submit_quiz_attempt(int(attempt_id))
+            log_activity(
+                user_id=user_id,
+                activity_type=ActivityTypes.QUIZ_ATTEMPT_SUBMITTED,
+                activity_description=f"Quiz attempt submitted: {int(attempt_id)}",
+            )
         try:
             # Internal grade values must NEVER be serialized in a student
             # submission response. The flag may still prohibit mark viewing.
@@ -1753,11 +1806,6 @@ class QuizService:
             # Submission is authoritative. Grading can be retried by an
             # instructor; do not disclose Oracle errors to the student.
             grading_state = "RETRY_REQUIRED"
-        log_activity(
-            user_id=user_id,
-            activity_type=ActivityTypes.QUIZ_ATTEMPT_SUBMITTED,
-            activity_description=f"Quiz attempt submitted: {int(attempt_id)}",
-        )
         return {
             "message": "Quiz attempt submitted successfully",
             "grading": {"status": grading_state},
@@ -1853,6 +1901,7 @@ class QuizService:
         return list_quiz_gradings(int(quiz_id))
 
     @staticmethod
+    @atomic_oracle
     def instructor_grading_detail(user_role, instructor_id, attempt_id):
         require_role(user_role, [Roles.INSTRUCTOR, Roles.ADMIN])
         grading = get_grading_for_attempt(int(attempt_id))
@@ -1863,10 +1912,24 @@ class QuizService:
             instructor_id, quiz["offering_id"]
         ):
             raise PermissionDeniedError("Instructor is not assigned to this quiz offering.")
-        return {
-            "grading": grading,
-            "question_grades": get_question_grades(int(grading["grading_id"])),
-        }
+        # Read the header and question rows under the cooperating grading lock
+        # so the revision describes exactly the snapshot shown to the instructor.
+        enrollment = get_enrollment_context_for_quiz_attempt(int(attempt_id))
+        if not enrollment:
+            raise BusinessRuleError("Quiz enrollment not found.")
+        from .auto_grader import lock_quiz_enrollment
+        lock_quiz_enrollment(int(enrollment["enrollment_id"]))
+        grading = get_grading_for_attempt(int(attempt_id))
+        if not grading:
+            raise NotFoundError("Automatic grading record not found.")
+        quiz = get_quiz_context(int(grading["quiz_id"]))
+        if not quiz:
+            raise NotFoundError("Quiz not found.")
+        if user_role == Roles.INSTRUCTOR and not instructor_owns_offering(instructor_id, quiz["offering_id"]):
+            raise PermissionDeniedError("Instructor is not assigned to this quiz offering.")
+        grades = get_question_grades(int(grading["grading_id"]))
+        return {"grading": grading, "question_grades": grades,
+                "grading_revision": grading_revision(grading, grades)}
 
     @staticmethod
     @atomic_oracle
@@ -1878,12 +1941,15 @@ class QuizService:
         final_marks=None,
         notes=None,
         question_reviews=None,
+        expected_revision=None,
     ):
         require_role(user_role, [Roles.INSTRUCTOR, Roles.ADMIN])
         grading = get_grading_for_attempt(int(attempt_id))
         if not grading:
             raise NotFoundError("Automatic grading record not found.")
         quiz = get_quiz_context(int(grading["quiz_id"]))
+        if not quiz:
+            raise NotFoundError("Quiz not found.")
         if user_role == Roles.INSTRUCTOR and not instructor_owns_offering(
             instructor_id, quiz["offering_id"]
         ):
@@ -1895,15 +1961,25 @@ class QuizService:
         from .auto_grader import lock_quiz_enrollment
         lock_quiz_enrollment(int(enrollment["enrollment_id"]))
         grading = get_grading_for_attempt(int(attempt_id))
-        if not grading or grading.get("grading_status") not in ("AUTO_GRADED", "REVIEWED"):
+        if not grading:
             raise BusinessRuleError("This grading record is not open for review.")
+        quiz = get_quiz_context(int(grading["quiz_id"]))
+        if not quiz:
+            raise NotFoundError("Quiz not found.")
+        if user_role == Roles.INSTRUCTOR and not instructor_owns_offering(instructor_id, quiz["offering_id"]):
+            raise PermissionDeniedError("Instructor is not assigned to this quiz offering.")
         grades = get_question_grades(int(grading["grading_id"]))
+        require_grading_revision(expected_revision, grading, grades)
+        if grading.get("grading_status") not in ("AUTO_GRADED", "REVIEWED"):
+            raise BusinessRuleError("This grading record is not open for review.")
+        if notes is not None and (not isinstance(notes, str) or len(notes.encode("utf-8")) > 1000):
+            raise ValidationError("Instructor notes must be text of at most 1000 UTF-8 bytes.")
         long_text = {int(g["question_id"]): g for g in grades if g["question_type"] == "LONG_TEXT"}
         reviewable = {int(g["question_id"]): g for g in grades if g["question_type"] in ("LONG_TEXT", "CODING")}
         if question_reviews is None:
             question_reviews = []
-        if not isinstance(question_reviews, list):
-            raise ValidationError("question_reviews must be a list.")
+        if not isinstance(question_reviews, list) or len(question_reviews) > len(reviewable):
+            raise ValidationError("question_reviews must be a list with at most one entry per reviewable question.")
         new_scores = {int(g["question_id"]): Decimal(str(g["marks_awarded"])) for g in grades}
         updated = set()
         for item in question_reviews:
@@ -1988,22 +2064,46 @@ class QuizService:
         return {"message": "Question-level review and final mark stored atomically.", "final_marks": final_marks}
 
     @staticmethod
+    @atomic_oracle
     def release_grading(
         user_id,
         instructor_id,
         user_role,
         attempt_id,
+        expected_revision=None,
     ):
         require_role(user_role, [Roles.INSTRUCTOR, Roles.ADMIN])
         grading = get_grading_for_attempt(int(attempt_id))
         if not grading:
             raise NotFoundError("Automatic grading record not found.")
         quiz = get_quiz_context(int(grading["quiz_id"]))
+        if not quiz:
+            raise NotFoundError("Quiz not found.")
         if user_role == Roles.INSTRUCTOR and not instructor_owns_offering(
             instructor_id, quiz["offering_id"]
         ):
             raise PermissionDeniedError("Instructor is not assigned to this quiz offering.")
 
+        # Serialize release with manual review and auto-grading, then refresh
+        # authorization and grading state after any wait for the enrollment lock.
+        enrollment = get_enrollment_context_for_quiz_attempt(int(attempt_id))
+        if not enrollment:
+            raise BusinessRuleError("Quiz enrollment not found.")
+        from .auto_grader import lock_quiz_enrollment
+        lock_quiz_enrollment(int(enrollment["enrollment_id"]))
+        grading = get_grading_for_attempt(int(attempt_id))
+        if not grading:
+            raise BusinessRuleError("Review the automatic grade before releasing it.")
+        quiz = get_quiz_context(int(grading["quiz_id"]))
+        if not quiz:
+            raise NotFoundError("Quiz not found.")
+        if user_role == Roles.INSTRUCTOR and not instructor_owns_offering(instructor_id, quiz["offering_id"]):
+            raise PermissionDeniedError("Instructor is not assigned to this quiz offering.")
+        grades = get_question_grades(int(grading["grading_id"]))
+        require_grading_revision(expected_revision, grading, grades)
+        if grading.get("grading_status") != "REVIEWED":
+            raise BusinessRuleError("Review the automatic grade before releasing it.")
+        validate_release_snapshot(grading, grades)
         changed = release_grading(int(grading["grading_id"]))
         if changed == 0:
             raise BusinessRuleError("Review the automatic grade before releasing it.")

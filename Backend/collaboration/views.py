@@ -26,6 +26,21 @@ class TopicPageView(APIView):
         return success_response(data=svc.topic_page(request.user, offering_id, request.query_params.get('before')))
 
 
+class TopicSearchView(APIView):
+    authentication_classes = [LMSJWTAuthentication]
+    permission_classes = [IsStudent | IsInstructor | IsAdmin]
+
+    def get(self, request, offering_id):
+        from core.exceptions import ValidationError
+        q = request.query_params
+        unanswered = q.get('unanswered','0')
+        if unanswered not in ('0','1'):
+            raise ValidationError('Invalid unanswered filter.')
+        return success_response(data=svc.search_topics(request.user, offering_id,
+            query=q.get('q',''), kind=q.get('kind','ALL'), status=q.get('status','ALL'),
+            order=q.get('order','newest'), unanswered=unanswered=='1', cursor=q.get('cursor')))
+
+
 class ThreadPageView(APIView):
     authentication_classes = [LMSJWTAuthentication]
     permission_classes = [IsStudent | IsInstructor | IsAdmin]

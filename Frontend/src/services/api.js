@@ -59,6 +59,11 @@ export const api = {
     withdraw: id => request(`/grade-appeals/${encodeURIComponent(id)}/withdraw/`,{method:'POST',body:j({})}).then(unwrap),
   },
   collaboration: {
+    searchTopics: (id,filters,cursor=null,signal) => {
+      const q=new URLSearchParams({q:filters.query,kind:filters.kind,status:filters.status,order:filters.order,unanswered:filters.unanswered?'1':'0'})
+      if(cursor!=null)q.set('cursor',String(cursor))
+      return request(`/collaboration/offerings/${encodeURIComponent(id)}/topic-search/?${q}`,{signal}).then(unwrap)
+    },
     topics: (id,before=null) => request(`/collaboration/offerings/${encodeURIComponent(id)}/topics/${before==null?'':'?before='+encodeURIComponent(before)}`).then(unwrap),
     thread: (id,postId,after=null) => request(`/collaboration/offerings/${encodeURIComponent(id)}/topics/${encodeURIComponent(postId)}/replies/${after==null?'':'?after='+encodeURIComponent(after)}`).then(unwrap),
     overview: id => request(`/collaboration/offerings/${encodeURIComponent(id)}/`).then(unwrap),
@@ -107,6 +112,8 @@ export const api = {
     mySemesterMarkbook: () => request('/marks/my/semester-view/').then(unwrap),
   },
   insights: {
+    privatePracticeHistory: (id,signal) => request(`/insights/offerings/${encodeURIComponent(id)}/private-practice-history/`, signal ? {signal} : {}).then(unwrap),
+    programmingReport: (id,signal) => request(`/insights/offerings/${encodeURIComponent(id)}/programming-report/`, signal ? {signal} : {}).then(unwrap),
     assessmentReport: (id) => request(`/insights/offerings/${encodeURIComponent(id)}/assessment-report/`).then(unwrap),
     bookmark: (id,saved) => request(`/insights/resources/${encodeURIComponent(id)}/bookmark/`, {method:"PUT",body:j({saved})}).then(unwrap),
     resourceLibrary: (params={}) => request(`/insights/resources/?${new URLSearchParams(params)}`).then(unwrap),
@@ -115,7 +122,7 @@ export const api = {
     offering: (offeringId) => request(`/insights/offerings/${encodeURIComponent(offeringId)}/`).then(unwrap),
     integrity: (offeringId) => request(`/insights/offerings/${encodeURIComponent(offeringId)}/integrity/`).then(unwrap),
     topics: (offeringId) => request(`/insights/offerings/${offeringId}/topics/`).then(unwrap),
-    topicTrajectory: (offeringId) => request(`/insights/offerings/${encodeURIComponent(offeringId)}/topic-trajectory/`).then(unwrap),
+    topicTrajectory: (offeringId,signal) => request(`/insights/offerings/${encodeURIComponent(offeringId)}/topic-trajectory/`, signal ? {signal} : {}).then(unwrap),
     trends: (offeringId) => request(`/insights/offerings/${encodeURIComponent(offeringId)}/trends/`).then(unwrap),
     practiceRecommendations: () => request('/insights/practice/recommendations/').then(unwrap),
     reminderPreferences: () => request('/insights/reminders/preferences/').then(unwrap),
@@ -195,7 +202,7 @@ export const api = {
     gradingDetail: (attemptId) => request(`/quizzes/attempt/${attemptId}/grading/`).then(unwrap),
     retryAutoGrading: (attemptId) => request(`/quizzes/attempt/${attemptId}/grading/retry/`, { method: 'POST', timeoutMs: 120000 }).then(unwrap),
     reviewGrading: (attemptId, payload) => request(`/quizzes/attempt/${attemptId}/grading/`, { method: 'PATCH', body: j(payload) }).then(unwrap),
-    releaseGrading: (attemptId) => request(`/quizzes/attempt/${attemptId}/grading/release/`, { method: 'POST' }).then(unwrap),
+    releaseGrading: (attemptId, expectedRevision) => request(`/quizzes/attempt/${attemptId}/grading/release/`, { method: 'POST', body: j({expected_revision: expectedRevision}) }).then(unwrap),
     questions: (scope={},signal) => { const params=new URLSearchParams(); if(scope.offering_id)params.set('offering_id',scope.offering_id); if(scope.course_code)params.set('course_code',scope.course_code); return request(`/quizzes/questions/${params.size?'?'+params.toString():''}`, signal ? {signal} : {}).then(unwrap) },
     question: (id) => request(`/quizzes/questions/${id}/`).then(unwrap),
     questionReadiness: (id) => request(`/quizzes/questions/${encodeURIComponent(id)}/readiness/`).then(unwrap),

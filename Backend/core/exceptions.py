@@ -54,3 +54,8 @@ class DuplicateEnrollmentError(EnrollmentError):
 
 class CapacityExceededError(EnrollmentError):
     pass
+
+
+class GradingConflictError(BusinessRuleError):
+    """The instructor snapshot no longer matches authoritative grading state."""
+    pass

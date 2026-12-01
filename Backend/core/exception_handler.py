@@ -24,6 +24,7 @@ from core.exceptions import (
     PermissionDeniedError,
     NotFoundError,
     DatabaseError,
+    GradingConflictError,
 )
 
 
@@ -77,6 +78,8 @@ def edusphere_exception_handler(exc, context):
             status_code = status.HTTP_403_FORBIDDEN
         elif isinstance(exc, NotFoundError):
             status_code = status.HTTP_404_NOT_FOUND
+        elif isinstance(exc, GradingConflictError):
+            status_code = status.HTTP_409_CONFLICT
         elif isinstance(exc, DatabaseError):
             status_code = _database_status(exc)
         else:

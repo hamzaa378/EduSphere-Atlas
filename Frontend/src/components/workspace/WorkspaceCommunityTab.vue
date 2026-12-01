@@ -24,8 +24,26 @@ const contextKey=ref(0)
 const topicSearch=ref(''), topicKind=ref('ALL'), topicStatus=ref('ALL'), topicOrder=ref('newest'), topicLimit=ref(20)
 const studySearch=ref(''), studyKind=ref('ALL'), editingStudyId=ref(null)
 const teamSearch=ref(''), teamStatus=ref('ALL')
+const serverResults=ref(null),serverCursor=ref(null),serverBusy=ref(false),serverError=ref('')
+let searchGeneration=0,searchController=null
+function clearServerSearch(){searchGeneration++;searchController?.abort();searchController=null;serverResults.value=null;serverCursor.value=null;serverBusy.value=false;serverError.value=''}
+async function searchCourse(more=false){
+ if(loading.value||pending.value||serverBusy.value||(more&&serverCursor.value==null))return
+ const cursor=more?serverCursor.value:null
+ const c=context(), t=ticket, generation=++searchGeneration
+ searchController?.abort();const controller=new AbortController();searchController=controller
+ const filters={query:topicSearch.value,kind:topicKind.value,status:topicStatus.value,order:topicOrder.value,unanswered:unanswered.value}
+ serverBusy.value=true;serverError.value=''
+ const valid=()=>current(c)&&t===ticket&&generation===searchGeneration&&!controller.signal.aborted
+ try{
+  const result=await api.collaboration.searchTopics(c.offering,filters,cursor,controller.signal)
+  if(!valid())return
+  serverResults.value=result.topics;serverCursor.value=result.next_cursor??null;topicLimit.value=20
+ }catch(e){if(valid())serverError.value=e.message||'Course search unavailable.'}
+ finally{if(valid()){serverBusy.value=false;searchController=null}}
+}
 const searchRows=computed(()=>Object.values(threads).reduce((rows,thread)=>mergeDiscussionRows(rows,thread.rows),topics.value))
-const filteredRoots=computed(()=>filterTopics(searchRows.value, {query:topicSearch.value,kind:topicKind.value,status:topicStatus.value,order:topicOrder.value,unanswered:unanswered.value}))
+const filteredRoots=computed(()=>serverResults.value??filterTopics(searchRows.value, {query:topicSearch.value,kind:topicKind.value,status:topicStatus.value,order:topicOrder.value,unanswered:unanswered.value}))
 const visibleRoots=computed(()=>filteredRoots.value.slice(0,topicLimit.value))
 const filteredItems=computed(()=>filterStudy(items.value,studySearch.value,studyKind.value))
 const filteredTeams=computed(()=>filterTeams(teams.value,teamSearch.value,teamStatus.value))
@@ -40,7 +58,7 @@ const practice=computed(()=>props.assignments.filter(a=>!a.component_id||a.is_pr
 const canPost=computed(()=>student.value || instructor.value)
 function stamp(x){if(!x)return '';const date=new Date(String(x).replace(' ','T'));return Number.isNaN(date.valueOf())?String(x):date.toLocaleString()}
 async function refresh(){
- const c=context(), t=++ticket;loading.value=true;error.value='';pagingTopics.value=false;clearMap(threadBusy)
+ clearServerSearch();const c=context(), t=++ticket;loading.value=true;error.value='';pagingTopics.value=false;clearMap(threadBusy)
  try {
   const data=await api.collaboration.overview(c.offering)
   if(!current(c)||t!==ticket)return
@@ -90,10 +108,10 @@ async function removeMember(studentId){if(!selectedTeam.value||!confirm('Remove 
 async function submitRevision(){if(!selectedTeam.value)return;const id=selectedTeam.value.team.team_id;if(!confirm('Submit a practice-only team revision? This does not submit to the official assignment.'))return;if(await work(()=>api.collaboration.submitRevision(id,revisionText.value),'Team revision saved')){revisionText.value='';await openTeam(id)}}
 async function review(rid){if(!selectedTeam.value)return;const id=selectedTeam.value.team.team_id;if(await work(()=>api.collaboration.reviewRevision(id,rid,reviewText.value,reviewMarks.value),'Feedback saved')){reviewText.value='';reviewMarks.value='';feedbackFor.value=null;await openTeam(id)}}
 async function archive(){if(!selectedTeam.value||!confirm('Archive this practice group?'))return;const id=selectedTeam.value.team.team_id;if(await work(()=>api.collaboration.archiveTeam(id),'Group archived'))await openTeam(id)}
-function resetContext(){epoch++;ticket++;teamTicket++;contextKey.value++;topics.value=[];items.value=[];teams.value=[];selectedTeam.value=null;nextTopic.value=null;pagingTopics.value=false;loading.value=false;pending.value=false;error.value='';clearMap(replies);clearMap(threads);clearMap(threadBusy);Object.assign(draft,{title:'',body:'',kind:'DISCUSSION'});Object.assign(teamCreate,{team_name:'',assignment_id:''});newMember.value='';revisionText.value='';reviewText.value='';reviewMarks.value='';feedbackFor.value=null;cancelStudyEdit();topicLimit.value=20;topicSearch.value='';topicKind.value='ALL';topicStatus.value='ALL';topicOrder.value='newest';unanswered.value=false;studySearch.value='';studyKind.value='ALL';teamSearch.value='';teamStatus.value='ALL';mode.value='discussions'}
+function resetContext(){clearServerSearch();epoch++;ticket++;teamTicket++;contextKey.value++;topics.value=[];items.value=[];teams.value=[];selectedTeam.value=null;nextTopic.value=null;pagingTopics.value=false;loading.value=false;pending.value=false;error.value='';clearMap(replies);clearMap(threads);clearMap(threadBusy);Object.assign(draft,{title:'',body:'',kind:'DISCUSSION'});Object.assign(teamCreate,{team_name:'',assignment_id:''});newMember.value='';revisionText.value='';reviewText.value='';reviewMarks.value='';feedbackFor.value=null;cancelStudyEdit();topicLimit.value=20;topicSearch.value='';topicKind.value='ALL';topicStatus.value='ALL';topicOrder.value='newest';unanswered.value=false;studySearch.value='';studyKind.value='ALL';teamSearch.value='';teamStatus.value='ALL';mode.value='discussions'}
 watch(()=>[props.offeringId,auth.state.user],()=>{resetContext();if(auth.state.user)refresh()},{flush:'sync'})
-onBeforeUnmount(()=>{epoch++;ticket++;teamTicket++})
-watch([topicSearch,topicKind,topicStatus,topicOrder,unanswered],()=>{topicLimit.value=20})
+onBeforeUnmount(()=>{epoch++;ticket++;teamTicket++;clearServerSearch()})
+watch([topicSearch,topicKind,topicStatus,topicOrder,unanswered],()=>{clearServerSearch();topicLimit.value=20},{flush:'sync'})
 onMounted(()=>{if(auth.state.user)refresh()})
 </script>
 <template>
@@ -115,14 +133,16 @@ onMounted(()=>{if(auth.state.user)refresh()})
         <button class="btn btn-primary" type="submit" :disabled="pending||loading">Post topic</button>
       </form>
       <div class="community-filters" aria-label="Find discussions">
-        <label>Search loaded discussions and replies<input class="input" v-model="topicSearch" type="search" maxlength="160" placeholder="Title, content or author" /></label>
+        <label>Search discussions and replies<input class="input" v-model="topicSearch" type="search" maxlength="160" placeholder="Title, content or author" /></label>
         <label>Type<select class="select" v-model="topicKind"><option value="ALL">All topics</option><option value="DISCUSSION">Discussions</option><option value="QNA">Q&A</option></select></label>
         <label>Status<select class="select" v-model="topicStatus"><option value="ALL">All statuses</option><option value="OPEN">Open</option><option value="RESOLVED">Resolved</option><option value="LOCKED">Locked</option></select></label>
         <label>Order<select class="select" v-model="topicOrder"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
       </div>
       <label><input type="checkbox" v-model="unanswered" /> Open Q&A without replies</label>
-      <p class="community-count" role="status">Showing {{visibleRoots.length}} of {{filteredRoots.length}} matching conversations ({{roots.length}} loaded)</p>
-      <div class="community-card" v-if="!roots.length"><h3>No conversations yet</h3><p>Start a question or discussion for your class.</p></div>
+      <div class="community-actions"><button class="btn btn-primary" type="button" :disabled="loading||pending||serverBusy" @click="searchCourse()">{{serverBusy?'Searching…':'Search entire course'}}</button><button v-if="serverResults!==null||serverBusy" class="btn" type="button" @click="clearServerSearch">Return to loaded topics</button></div>
+      <p v-if="serverError" class="notice notice-error" role="alert">{{serverError}}</p>
+      <p class="community-count" role="status">Showing {{visibleRoots.length}} of {{filteredRoots.length}} matching conversations {{serverResults!==null?'on this course search page':`(${roots.length} loaded)`}}</p>
+      <div class="community-card" v-if="serverResults===null&&!roots.length"><h3>No conversations yet</h3><p>Start a question or discussion for your class.</p></div>
       <div class="community-card" v-else-if="!filteredRoots.length"><h3>No matching conversations</h3><p>Try another search or remove a filter.</p><button class="btn" type="button" @click="topicSearch='';topicKind='ALL';topicStatus='ALL';unanswered=false">Clear filters</button></div>
       <article v-for="topic in visibleRoots" :key="topic.post_id" class="community-card">
         <div class="community-heading"><h3>{{topic.title}}</h3><span>{{topic.post_kind==='QNA'?'Q&A':'Discussion'}} · {{topic.post_status}} · {{topic.reply_count??"?"}} replies</span></div>
@@ -138,8 +158,9 @@ onMounted(()=>{if(auth.state.user)refresh()})
         <form v-if="canPost&&topic.post_status!=='LOCKED'" class="community-reply-form" @submit.prevent="reply(topic.post_id)"><label :for="'reply-'+topic.post_id">Reply</label><textarea :id="'reply-'+topic.post_id" v-model="replies[topic.post_id]" class="textarea" rows="2" maxlength="4000" placeholder="Add an explanation or follow-up…" required /><button class="btn" type="submit" :disabled="pending||loading">Reply</button></form>
       </article>
       <button v-if="filteredRoots.length>visibleRoots.length" class="btn" type="button" @click="topicLimit+=20">Show 20 more conversations</button>
-      <button v-if="nextTopic!=null" type="button" class="btn" :disabled="loading||pending||pagingTopics" @click="olderTopics">{{pagingTopics?'Loading…':'Load older conversations'}}</button>
-      <p class="community-muted">Search and filters apply only to loaded conversations and replies. Refresh returns to recent topics.</p>
+      <button v-if="serverResults===null&&nextTopic!=null" type="button" class="btn" :disabled="loading||pending||pagingTopics" @click="olderTopics">{{pagingTopics?'Loading…':'Load older conversations'}}</button>
+      <button v-if="serverResults!==null&&serverCursor!=null" class="btn" type="button" :disabled="loading||pending||serverBusy" @click="searchCourse(true)">Next 50 matching conversations</button>
+      <p class="community-muted">{{serverResults!==null?'Course search includes all matching topic titles, messages, authors and direct replies. Open a thread to read its replies. Changing filters or refreshing returns to loaded topics.':'Filters apply to loaded conversations until you select Search entire course.'}}</p>
     </section>
     <section v-else-if="mode==='notes'" class="community-stack">
       <p class="notice notice-info">Private to your signed-in account. Unlike browser drafts, these items are stored in Oracle after Migration 18.</p>

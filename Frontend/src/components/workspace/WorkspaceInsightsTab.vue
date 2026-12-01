@@ -2,6 +2,7 @@
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { auth } from '../../stores/auth.js'
 import { getAuthEpoch } from '../../services/http.js'
+import ProgrammingAnalyticsPanel from './ProgrammingAnalyticsPanel.vue'
 import AssessmentAnalyticsPanel from './AssessmentAnalyticsPanel.vue'
 import { api } from '../../services/api.js'
 import SectionCard from '../SectionCard.vue'
@@ -54,7 +55,7 @@ onBeforeUnmount(()=>{++requestId})
 </script>
 <template>
   <div class="atlas-insights-page">
-    <div class="studio-section-heading"><div><span class="studio-section-kicker">INSTRUCTOR TOOLS</span><h2>Course intelligence</h2></div><button class="btn btn-soft btn-sm" type="button" :disabled="busy" @click="load">{{busy?'Loading…':'Refresh reports'}}</button></div>
+    <div class="studio-section-heading"><div><span class="studio-section-kicker">INSTRUCTOR TOOLS</span><h2>Course intelligence</h2></div><button class="btn btn-soft btn-sm" type="button" :disabled="busy" @click="load">{{busy?'Loading…':'Refresh overview reports'}}</button></div>
     <p class="studio-section-desc">Course-only activity. The dashboard is read-only and does not modify grades, submissions, or GPA.</p>
     <p v-if="error" class="notice notice-error" role="alert">{{error}}</p>
     <div v-if="busy" class="studio-soft-empty">Loading your course analytics…</div>
@@ -65,13 +66,14 @@ onBeforeUnmount(()=>{++requestId})
         <div><small>Submission versions</small><strong>{{summary.submission_versions}}</strong></div>
         <div><small>Students with submissions</small><strong>{{summary.students_with_assignment_submissions}}</strong></div>
         <div><small>Quiz attempts submitted</small><strong>{{summary.submitted_quiz_attempts}}</strong></div>
-        <div><small>Graded attempts</small><strong>{{summary.graded_quiz_attempts}}</strong></div>
+        <div><small>Attempts with valid scores</small><strong>{{summary.graded_quiz_attempts}}</strong></div>
         <div><small>Mean quiz attempt score</small><strong>{{percent(summary.average_quiz_attempt_percent)}}</strong></div>
         <div><small>Recorded attendance</small><strong>{{percent(summary.attendance_present_or_late_percent)}}</strong></div>
       </div>
       <p class="studio-radar-note">{{summary.definitions.average_quiz_attempt_percent}} {{summary.definitions.attendance_present_or_late_percent}}</p>
     </template>
     <AssessmentAnalyticsPanel v-if="report" :report="report" />
+    <ProgrammingAnalyticsPanel :key="offeringId" :offering-id="offeringId" />
     <SectionCard v-if="trends" title="Learning trends · last 12 weeks" subtitle="Weekly attempts separate practice and graded quizzes. Format summaries combine both scopes; retakes count separately.">
       <div class="atlas-insights-columns">
         <div><h3>Weekly quiz attempts</h3><p v-if="!trends.weekly_attempts.length" class="muted">No submitted attempts in this period.</p>
@@ -93,6 +95,7 @@ onBeforeUnmount(()=>{++requestId})
       <small class="studio-radar-note">{{topics.definitions.topics}} {{topics.definitions.samples}} Analysis is read-only.</small>
     </SectionCard>
     <SectionCard v-if="trajectory" title="Weekly topic progression · 12 weeks" subtitle="Graded and practice results are separate. Instructor averages for cohorts smaller than three students are suppressed.">
+      <p v-if="trajectory.truncated" class="notice notice-info" role="status">Partial topic history: only the first 250 groups are included.</p>
       <p v-if="!trajectory.rows?.length" class="muted">No released or graded topic evidence within the last 84 days.</p>
       <DataTable v-else :rows="trajectory.rows" :columns="[{key:'week',label:'ISO week'},{key:'topic',label:'Topic'},{key:'kind',label:'Assessment'},{key:'responses',label:'Responses'},{key:'mean_percent',label:'Average'},{key:'suppressed',label:'Privacy'}]">
         <template #cell-mean_percent="{value}">{{percent(value)}}</template>

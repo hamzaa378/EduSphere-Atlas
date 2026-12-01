@@ -1,10 +1,12 @@
 from django.urls import path
 from .views import DeadlineScheduleView, OfferingAnalyticsView, OfferingIntegrityView, PracticeRecommendationsView, OfferingLearningTrendsView, OfferingTopicMasteryView, OfferingTopicTrajectoryView, DeadlineReminderPreferencesView
 
-from .views import ResourceLibraryView, HistoricalTasksView, AssessmentReportView
+from .views import ResourceLibraryView, HistoricalTasksView, AssessmentReportView, ProgrammingReportView, PrivatePracticeHistoryView
 
 from .phase67_views import Bookmark,BookmarkCapability
 urlpatterns = [
+    path("offerings/<int:offering_id>/private-practice-history/", PrivatePracticeHistoryView.as_view(), name="insights-private-practice-history"),
+    path("offerings/<int:offering_id>/programming-report/", ProgrammingReportView.as_view(), name="insights-programming-report"),
     path("offerings/<int:offering_id>/assessment-report/", AssessmentReportView.as_view(), name="insights-assessment-report"),
     path("bookmark-capability/",BookmarkCapability.as_view()),
     path("resources/<int:material_id>/bookmark/",Bookmark.as_view()),

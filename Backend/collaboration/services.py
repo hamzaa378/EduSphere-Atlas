@@ -85,6 +85,44 @@ def topic_page(user, offering_id, before=None):
     return _topic_page(offering_id, before)
 
 
+def search_topics(user, offering_id, *, query='', kind='ALL', status='ALL', order='newest', unanswered=False, cursor=None):
+    """Search authorized root topics and all their direct replies, not just the loaded preview."""
+    offering_access(user, offering_id)
+    oid = positive(offering_id, 'offering_id')
+    if not isinstance(query, str) or len(query)>160 or any(ord(c)<32 for c in query):
+        raise ValidationError('Search must contain at most 160 printable characters.')
+    if kind not in ('ALL','DISCUSSION','QNA') or status not in ('ALL','OPEN','RESOLVED','LOCKED'):
+        raise ValidationError('Invalid discussion filter.')
+    if order not in ('newest','oldest') or type(unanswered) is not bool:
+        raise ValidationError('Invalid discussion order or unanswered filter.')
+    clauses = ['p.OFFERING_ID=?','p.PARENT_POST_ID IS NULL']
+    params = [oid]
+    if kind != 'ALL':
+        clauses.append('p.POST_KIND=?'); params.append(kind)
+    if status != 'ALL':
+        clauses.append('p.POST_STATUS=?'); params.append(status)
+    reply_scope = 'r.OFFERING_ID=p.OFFERING_ID AND r.PARENT_POST_ID=p.POST_ID'
+    if unanswered:
+        clauses.extend(["p.POST_KIND='QNA'", "p.POST_STATUS='OPEN'", f"NOT EXISTS (SELECT 1 FROM {table('EDU15_POST')} r WHERE {reply_scope})"])
+    term = query.strip()
+    if term:
+        # INSTR treats percent, underscore and quotes literally; all user text is bound.
+        clauses.append(f'''(INSTR(LOWER(p.TITLE),LOWER(?))>0 OR INSTR(LOWER(p.BODY),LOWER(?))>0
+          OR INSTR(LOWER(u.USERNAME),LOWER(?))>0 OR EXISTS (
+            SELECT 1 FROM {table('EDU15_POST')} r JOIN {table('LMS_USER')} ru ON ru.USER_ID=r.AUTHOR_USER_ID
+            WHERE {reply_scope} AND (INSTR(LOWER(r.BODY),LOWER(?))>0 OR INSTR(LOWER(ru.USERNAME),LOWER(?))>0)))''')
+        params.extend([term]*5)
+    direction, operator = ('ASC','>') if order=='oldest' else ('DESC','<')
+    if cursor is not None:
+        clauses.append(f'p.POST_ID {operator} ?'); params.append(positive(cursor,'cursor'))
+    rows = fetch_all(f'''SELECT {_post_columns()},
+        (SELECT COUNT(*) FROM {table('EDU15_POST')} r WHERE {reply_scope}) AS REPLY_COUNT
+        FROM {table('EDU15_POST')} p JOIN {table('LMS_USER')} u ON u.USER_ID=p.AUTHOR_USER_ID
+        WHERE {' AND '.join(clauses)} ORDER BY p.POST_ID {direction} FETCH FIRST 51 ROWS ONLY''', tuple(params))
+    page = rows[:50]
+    return {'topics':page,'next_cursor':int(page[-1]['post_id']) if len(rows)>50 else None}
+
+
 def post_overview(user, offering_id):
     offering_access(user, offering_id)
     page = _topic_page(offering_id)

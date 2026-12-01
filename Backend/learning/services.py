@@ -109,15 +109,24 @@ def path(user, offering_id):
       SORT_ORDER,PREREQUISITE_MODULE_ID,PUBLISH_AT,CREATED_AT,UPDATED_AT
       FROM {table('EDU18_MODULE')} WHERE OFFERING_ID=?
       {'AND STATUS=\'PUBLISHED\' AND (PUBLISH_AT IS NULL OR PUBLISH_AT<=LOCALTIMESTAMP)' if student else ''}
-      ORDER BY SORT_ORDER,MODULE_ID FETCH FIRST {MAX_MODULES} ROWS ONLY''', (oid,))
+      ORDER BY SORT_ORDER,MODULE_ID FETCH FIRST {MAX_MODULES+1} ROWS ONLY''', (oid,))
+    modules_truncated = len(modules)>MAX_MODULES
+    modules = modules[:MAX_MODULES]
     if not modules:
         return {'offering_id': oid, 'modules': [], 'completed_lessons': 0, 'total_lessons': 0,
-                'completion_percent': 0, 'is_student': student}
+                'completion_percent': 0, 'is_student': student, 'modules_truncated': False, 'lessons_truncated': False}
     ids = [int(m['module_id']) for m in modules]
     placeholders = ','.join('?' for _ in ids)
     lessons = fetch_all(f'''SELECT LESSON_ID,MODULE_ID,TITLE,BODY,RESOURCE_PATH,SORT_ORDER
        FROM {table('EDU18_LESSON')} WHERE MODULE_ID IN ({placeholders})
-       ORDER BY MODULE_ID,SORT_ORDER,LESSON_ID FETCH FIRST {MAX_LESSONS} ROWS ONLY''', tuple(ids))
+       ORDER BY MODULE_ID,SORT_ORDER,LESSON_ID FETCH FIRST {MAX_LESSONS+1} ROWS ONLY''', tuple(ids))
+    lessons_truncated = len(lessons)>MAX_LESSONS
+    incomplete_modules = set()
+    if lessons_truncated:
+        # Rows ordered by module ID; the overflow module and all later IDs have incomplete coverage.
+        boundary = int(lessons[MAX_LESSONS]['module_id'])
+        incomplete_modules = {mid for mid in ids if mid>=boundary}
+    lessons = lessons[:MAX_LESSONS]
     completed = set()
     if student and lessons:
         rows = fetch_all(f'''SELECT c.LESSON_ID FROM {table('EDU18_COMPLETION')} c
@@ -129,6 +138,7 @@ def path(user, offering_id):
     for m in modules:
         m['lessons'] = []
         m['locked'] = False
+        m['lessons_truncated'] = int(m['module_id']) in incomplete_modules
         mapping[int(m['module_id'])] = m
     for lesson in lessons:
         mid = int(lesson['module_id'])
@@ -147,7 +157,7 @@ def path(user, offering_id):
     done = sum(sum(bool(l.get('completed')) for l in m['lessons']) for m in modules)
     return {'offering_id': oid, 'modules': modules, 'completed_lessons': done,
             'total_lessons': total, 'completion_percent': round(100 * done / total) if total else 0,
-            'is_student': student}
+            'is_student': student, 'modules_truncated': modules_truncated, 'lessons_truncated': lessons_truncated}
 
 
 def delivery_readiness(user, offering_id):
