@@ -1,8 +1,9 @@
+import { academicId, assessmentLink } from './lmsNavigation.js'
 /** Bounded teaching activity projection: no marks, grading tests, or student identities. */
 export const MAX_QUEUE_OFFERINGS = 40
 export const MAX_QUEUE_PER_TYPE = 150
 export const MAX_QUEUE_ROWS = 500
-const positive = value => Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : null
+const positive = value => academicId(value) ? Number(value) : null
 const clean = (value, fallback) => String(value || fallback).slice(0, 180)
 function normalizeDue(value) {
   if (value == null || value === '') return null
@@ -28,7 +29,7 @@ export function projectTeachingQueue(offerings, activities, now=Date.now()) {
     output.push({id, offeringId, type:a.type, title:clean(a.title,'Untitled activity'),
       ...scope.get(offeringId), dueAt:due === null ? null : new Date(due).toISOString(),
       timing:due === null ? 'UNSCHEDULED' : due < now ? 'PAST_DATE' : due - now <= 7*86400000 ? 'COMING_SOON' : 'LATER',
-      isPractice, route:a.type === 'QUIZ' && !isPractice ? `/instructor/quizzes/${id}/grading` : `/offerings/${offeringId}`})
+      isPractice, route:a.type === 'QUIZ' && !isPractice ? `/instructor/quizzes/${id}/grading` : assessmentLink(offeringId,id,a.type,'INSTRUCTOR')})
   }
   return output.sort((a,b) => (a.dueAt === null ? 1 : 0)-(b.dueAt===null?1:0) ||
     (a.dueAt === null ? 0 : b.dueAt===null ? -1 : a.dueAt.localeCompare(b.dueAt)) || a.title.localeCompare(b.title)).slice(0,MAX_QUEUE_ROWS)

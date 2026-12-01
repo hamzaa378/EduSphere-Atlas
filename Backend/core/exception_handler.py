@@ -102,11 +102,14 @@ def edusphere_exception_handler(exc, context):
 
     response = exception_handler(exc, context)
     if response is not None:
-        return error_response(
-            message=_drf_message(response.data),
-            error_code=exc.__class__.__name__,
-            status_code=response.status_code,
-        )
+        # Keep DRF's response and its protocol headers (e.g. Retry-After,
+        # WWW-Authenticate). Replacing the response silently discarded them.
+        response.data = {
+            "success": False,
+            "message": _drf_message(response.data),
+            "error_code": exc.__class__.__name__,
+        }
+        return response
 
     logger.exception("Unhandled exception", exc_info=exc)
     return response

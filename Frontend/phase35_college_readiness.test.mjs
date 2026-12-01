@@ -40,7 +40,7 @@ test('teaching projection limits to authorized offering IDs and strips answer/ma
   const out=projectTeachingQueue([{offering_id:1,course_code:'CS101',course_name:'Algorithms',section_code:'A'}],[{id:8,offering_id:1,type:'QUIZ',title:'Practice',is_practice:'Y',answer_key:'SECRET',marks:99},{id:9,offering_id:2,type:'QUIZ',title:'Foreign quiz'}])
   assert.equal(out.length,1)
   assert.doesNotMatch(JSON.stringify(out),/SECRET|marks|answer_key/)
-  assert.equal(out[0].route,'/offerings/1')
+  assert.equal(out[0].route,'/offerings/1?tab=quizzes')
 })
 test('graded quiz points to grading route, assignment links to class, no secret fields included',()=>{
   const scope=[{offering_id:2,course_code:'CS102',section_code:'B'}]
@@ -49,7 +49,7 @@ test('graded quiz points to grading route, assignment links to class, no secret 
   const result=projectTeachingQueue(scope,[...q,...a],Date.parse('2026-11-24T09:00:00Z'))
   assert.equal(result[0].timing,'COMING_SOON')
   assert.equal(result.find(x=>x.type==='QUIZ').route,'/instructor/quizzes/11/grading')
-  assert.equal(result.find(x=>x.type==='ASSIGNMENT').route,'/offerings/2')
+  assert.equal(result.find(x=>x.type==='ASSIGNMENT').route,'/offerings/2?tab=assignments&review_assignment=12')
   assert.doesNotMatch(JSON.stringify(result),/HIDDEN|answer_key/)
 })
 test('untrusted oversized rows and unrecognized activity types are rejected',()=>{

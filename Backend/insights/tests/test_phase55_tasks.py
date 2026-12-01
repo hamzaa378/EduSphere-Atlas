@@ -60,5 +60,5 @@ class Tasks(TestCase):
         self.assertIn("request.user.role == 'STUDENT' and offering in (None, '')",s);self.assertIn('enrich_student_schedule(request.user, report)',s)
     def test_truncation_sentinels(self):
         s=(ROOT/'Backend/insights/services.py').read_text()
-        self.assertIn('FETCH FIRST 101 ROWS ONLY',s);self.assertEqual(s.count('FETCH FIRST 151 ROWS ONLY'),3)
+        self.assertIn('FETCH FIRST 101 ROWS ONLY',s);self.assertEqual(s.count('COURSE_RANK <= 151'),3)
         self.assertIn('truncated or len(events) > MAX_SCHEDULE_ITEMS',s)

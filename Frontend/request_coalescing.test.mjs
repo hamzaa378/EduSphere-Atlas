@@ -52,7 +52,7 @@ test('different login access tokens never share responses', async () => {
   const a = client.request('/marks/my/')
   client.setTokens({access:'student2'})
   const b = client.request('/marks/my/')
-  await Promise.all([a,b])
+  await Promise.all([assert.rejects(a, e => e.kind === 'cancelled'), b])
   assert.equal(count,2)
   client.clearTokens()
 })

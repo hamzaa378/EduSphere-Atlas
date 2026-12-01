@@ -1,14 +1,15 @@
+import { academicId, academicCourseLink, assessmentLink } from './lmsNavigation.js'
 // Search only resources already returned by authenticated, role-scoped APIs.
 // Never index question answer keys, grading metadata, hidden tests, or locked lesson bodies.
 const compact = s => String(s??'').trim().toLowerCase().replace(/\s+/g,' ')
 const bounded = (s,n=180)=>String(s??'').slice(0,n)
-const safeID = x => Number.isSafeInteger(Number(x))&&Number(x)>0?Number(x):null
+const safeID = academicId
 const allowedTabs=new Set(['overview','path','materials','announcements','assignments','quizzes'])
 export function courseRoute(id,tab='overview'){
  const key=safeID(id);if(!key)return null
- return `/offerings/${key}?tab=${allowedTabs.has(tab)?tab:'overview'}`
+ return academicCourseLink(key,allowedTabs.has(tab)?tab:'overview')
 }
-export function flattenAuthorizedCourse(course, path={}, extras={}){
+export function flattenAuthorizedCourse(course, path={}, extras={}, role=null){
  const id=safeID(course?.offering_id)
  if(!id)return []
  const code=bounded(course.course_code,80),title=bounded(course.course_name,180)
@@ -25,7 +26,7 @@ export function flattenAuthorizedCourse(course, path={}, extras={}){
  for(const [kind,tab,key] of [['Material','materials','materials'],['Assignment','assignments','assignments'],['Quiz','quizzes','quizzes'],['Announcement','announcements','announcements']]){
   for(const item of (Array.isArray(extras[key])?extras[key]:[]).slice(0,120)){
    const label=item.title||item.material_title||item.assignment_title||item.quiz_title||item.announcement_title||item.filename
-   if(label)base.push({kind,title:bounded(label,180),detail:code,to:courseRoute(id,tab)})
+   if(label)base.push({kind,title:bounded(label,180),detail:code,to:kind==='Assignment'?assessmentLink(id,item.assignment_id,'ASSIGNMENT',role):courseRoute(id,tab)})
   }
  }
  return base.slice(0,650)

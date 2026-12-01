@@ -1,3 +1,4 @@
+import { scheduleLink } from './lmsNavigation.js'
 // Pure schedule helpers: no question answers, codes or hidden tests are handled.
 const validKinds = new Set(['ASSIGNMENT', 'QUIZ_OPEN', 'QUIZ_CLOSE', 'EXAM'])
 export function normalizeSchedule(events, now = new Date()) {
@@ -13,9 +14,9 @@ export function normalizeSchedule(events, now = new Date()) {
       progress: ['SUBMISSION_RECORDED','STARTED_OR_DRAFT','NO_SUBMISSION_RECORDED','SCHEDULE_ONLY'].includes(event.progress) ? event.progress : 'UNKNOWN',
       is_practice: event.is_practice === true,
       individual_extension: event.individual_extension === true,
-      to: `/offerings/${Number(event.offering_id)}?tab=${event.kind === 'ASSIGNMENT' ? 'assignments' : event.kind.startsWith('QUIZ') ? 'quizzes' : 'exams'}`,
+      to: scheduleLink(event),
     }))
-    .filter(event => Number.isSafeInteger(event.offeringId) && event.offeringId>0 && /^\/offerings\/[1-9]\d*\?/.test(event.to))
+    .filter(event => event.to !== null)
     .sort((a, b) => new Date(a.at) - new Date(b.at))
 }
 export function dueSoon(events, now = new Date(), hours = 24) {

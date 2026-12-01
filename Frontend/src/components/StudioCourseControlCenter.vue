@@ -8,6 +8,7 @@ const props = defineProps({
   quizzes:{type:Array,default:()=>[]},
   materials:{type:Array,default:()=>[]},
   announcements:{type:Array,default:()=>[]},
+  pendingSections:{type:Array,default:()=>[]},
   unavailableSections:{type:Array,default:()=>[]},
   isStudent:Boolean,
   isInstructor:Boolean,
@@ -44,7 +45,8 @@ const code=computed(()=>props.offering.course_code||'COURSE')
         <button type="button" @click="emit('navigate','materials')"><strong>{{available('Materials')?materials.length:'—'}}</strong><span>Course resources</span></button>
         <button type="button" @click="emit('navigate','overview')"><strong>{{available('Assignments')&&available('Quizzes')?gradedCount:'—'}}</strong><span>Graded activities</span></button>
       </div>
-      <div v-if="!available('Assignments')" class="atlas-next-deadline"><span>UP NEXT</span><strong>Assignment deadlines unavailable</strong><small>Retry loading the course to check deadlines.</small></div>
+      <div v-if="pendingSections.includes('Assignments')" class="atlas-next-deadline" role="status"><span>UP NEXT</span><strong>Loading assignment deadlines…</strong></div>
+      <div v-else-if="!available('Assignments')" class="atlas-next-deadline"><span>UP NEXT</span><strong>Assignment deadlines unavailable</strong><small>Retry loading the course to check deadlines.</small></div>
       <div v-else-if="upcoming" class="atlas-next-deadline"><span>UP NEXT</span><strong>{{upcoming.assignment_title}}</strong><small>Due {{formattedDue}}</small></div>
       <div v-else class="atlas-next-deadline"><span>UP NEXT</span><strong>No upcoming assignment deadline</strong><small>Check course activities for new work.</small></div>
     </aside>

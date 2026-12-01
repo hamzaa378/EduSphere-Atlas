@@ -7,6 +7,9 @@ Commit 5.6
 """
 
 from core.exceptions import ValidationError
+from decimal import Decimal
+import math
+import re
 
 
 
@@ -29,23 +32,20 @@ def validate_positive_integer(
     field_name
 ):
 
-    try:
-        value = int(value)
-
-    except (TypeError, ValueError):
-
-        raise ValidationError(
-            f"{field_name} must be an integer."
-        )
-
-
-    if value <= 0:
-
-        raise ValidationError(
-            f"{field_name} must be positive."
-        )
-
-
+    # Reject lossy coercion (True, 1.9, NaN), while retaining integral
+    # Oracle NUMBER values and ordinary numeric strings from legacy clients.
+    if isinstance(value, str):
+        raw = value.strip()
+        if not re.fullmatch(r"[0-9]{1,38}", raw):
+            raise ValidationError(f"{field_name} must be an integer.")
+        value = int(raw)
+    elif isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+        raise ValidationError(f"{field_name} must be an integer.")
+    elif (isinstance(value, float) and not math.isfinite(value)) or (
+            isinstance(value, Decimal) and not value.is_finite()):
+        raise ValidationError(f"{field_name} must be an integer.")
+    if not 0 < value < 10**38 or int(value) != value:
+        raise ValidationError(f"{field_name} must be a positive integer within the supported range.")
     return True
 
 

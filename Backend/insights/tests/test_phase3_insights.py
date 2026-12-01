@@ -1,6 +1,6 @@
 """Offline contract/security tests; do not need Django or Oracle installation."""
 import ast
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
@@ -17,7 +17,7 @@ class PermissionDeniedError(Exception): pass
 
 
 def sandbox():
-    env = dict(datetime=datetime,timedelta=timedelta, ZoneInfo=ZoneInfo,
+    env = dict(datetime=datetime,timedelta=timedelta, time=time, ZoneInfo=ZoneInfo,
         settings=SimpleNamespace(TIME_ZONE='Asia/Kolkata'),
         ValidationError=ValidationError,NotFoundError=NotFoundError,
         PermissionDeniedError=PermissionDeniedError,
@@ -116,7 +116,7 @@ class Phase3ValidationTests(TestCase):
         env=sandbox();env['_course_ids']=lambda p,offering_id=None:[3]
         env['fetch_all'].side_effect=[
             [{'assignment_id':28,'assignment_title':'Practice','due_date':datetime(2026,11,9,15),
-              'course_code':'CS101','offering_id':3,'is_practice':'Y'}],
+              'course_code':'CS101','offering_id':3,'course_rank':1,'is_practice':'Y'}],
             [],[],
         ]
         result=env['schedule'](principal('STUDENT'))

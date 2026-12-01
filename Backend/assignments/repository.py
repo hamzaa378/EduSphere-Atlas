@@ -416,7 +416,8 @@ def record_submission_feedback(assignment_id, submission_id, feedback, practice_
             SET FEEDBACK=?, PRACTICE_MARKS=?
             WHERE SUBMISSION_ID=? AND ASSIGNMENT_ID=?
               AND EXISTS (SELECT 1 FROM {object_name('ASSIGNMENT')} a
-                          WHERE a.ASSIGNMENT_ID=? AND a.COMPONENT_ID IS NULL)""",
+                          WHERE a.ASSIGNMENT_ID=? AND a.COMPONENT_ID IS NULL
+                            AND a.RUBRIC_CONFIG IS NULL)""",
             (feedback, practice_marks, submission_id, assignment_id, assignment_id),
         )
     return execute(

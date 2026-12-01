@@ -25,7 +25,7 @@ export function getRefreshToken() {
 }
 
 export function setTokens({ access, refresh }) {
-  if (refresh && refresh !== getRefreshToken()) {
+  if ((access && access !== getAccessToken()) || (refresh && refresh !== getRefreshToken())) {
     authEpoch += 1
     pendingGets.clear()
   }
@@ -124,13 +124,13 @@ function combineAbortSignals(controller, externalSignal) {
 
 export function request(path, options = {}, retry = true) {
   const method = String(options.method || 'GET').toUpperCase()
-  const canCombine = retry && method === 'GET' && !options.signal &&
-    !options.body && !options.headers && !options.timeoutMs
+  const canCombine = retry && method === 'GET' &&
+    Object.keys(options).every(key => key === 'method')
   if (!canCombine) return performRequest(path, options, retry)
 
-  // Include the access token to avoid sharing responses across logins.
+  // Keep requests scoped to the same login and token generation.
   const url = trustedApiUrl(API_BASE, path)
-  const key = `${getAccessToken() || ''}\u0000${url}`
+  const key = `${authEpoch}\u0000${getAccessToken() || ''}\u0000${url}`
   if (pendingGets.has(key)) return pendingGets.get(key)
   const job = performRequest(path, options, retry)
   pendingGets.set(key, job)
@@ -144,6 +144,7 @@ export function request(path, options = {}, retry = true) {
 
 async function performRequest(path, options = {}, retry = true) {
   const url = trustedApiUrl(API_BASE, path)
+  if (options.signal?.aborted) throw makeClientError('The request was cancelled.', { kind: 'cancelled' })
   const headers = new Headers(options.headers || {})
   const access = getAccessToken()
   const requestEpoch = authEpoch
@@ -186,7 +187,10 @@ async function performRequest(path, options = {}, retry = true) {
 
 
   if (response.status === 401 && retry && getRefreshToken()) {
-    const refreshed = await refreshAccessToken()
+    // A delayed 401 can refer to a token that another request already rotated.
+    // Reuse that rotation rather than consume another single-use refresh token.
+    const current = getAccessToken()
+    const refreshed = (access && current && current !== access) || await refreshAccessToken()
     if (requestEpoch !== authEpoch) {
       throw makeClientError('The signed-in account changed. Retry the request.', { kind: 'cancelled' })
     }
@@ -248,7 +252,10 @@ export async function requestBlob(path, retry = true) {
   }
   if (authEpoch !== epoch) throw makeClientError('Account changed during download.', { kind: 'cancelled' })
   if (response.status === 401 && retry && getRefreshToken()) {
-    const refreshed = await refreshAccessToken()
+    // A delayed 401 can refer to a token that another request already rotated.
+    // Reuse that rotation rather than consume another single-use refresh token.
+    const current = getAccessToken()
+    const refreshed = (access && current && current !== access) || await refreshAccessToken()
     if (authEpoch !== epoch) throw makeClientError('Account changed during download.', { kind: 'cancelled' })
     if (refreshed) return requestBlob(path, false)
   }

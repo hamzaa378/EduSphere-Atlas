@@ -63,7 +63,7 @@ def _course_ids(principal, offering_id=None):
     if principal.role != 'STUDENT':
         raise ValidationError('offering_id is required for instructors and admins.')
     rows = fetch_all(
-        f'SELECT OFFERING_ID FROM {object_name("ENROLLMENT")} '
+        f'SELECT DISTINCT OFFERING_ID FROM {object_name("ENROLLMENT")} '
         "WHERE STUDENT_ID=? AND ENROLLMENT_STATUS='ENROLLED' "
         'ORDER BY OFFERING_ID FETCH FIRST 101 ROWS ONLY',
         (int(principal.student_id or 0),),
@@ -111,10 +111,39 @@ def _schedule_entry(kind, identifier, title, when, offering_id, course_code,
     }
 
 
+def _ranked_course_rows(rows, scope, limit):
+    """Validate bounded SQL rank results, omitting each course's overflow sentinel."""
+    allowed = set(scope)
+    seen = set()
+    kept = []
+    overflow = False
+    for row in rows:
+        # Oracle NUMBER may arrive as an integral Decimal or float.
+        # Do not silently truncate fractional values or accept boolean IDs.
+        try:
+            raw_oid, raw_rank = row['offering_id'], row['course_rank']
+            oid, rank = int(raw_oid), int(raw_rank)
+            if (isinstance(raw_oid, bool) or isinstance(raw_rank, bool)
+                    or oid != raw_oid or rank != raw_rank
+                    or not 1 <= oid <= 2147483647 or rank < 1):
+                raise ValueError('Invalid rank or offering identity')
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise ValidationError('Inconsistent ranked course results.') from None
+        if oid not in allowed or rank > limit + 1 or (oid, rank) in seen:
+            raise ValidationError('Inconsistent ranked course results.')
+        seen.add((oid, rank))
+        if rank == limit + 1:
+            overflow = True
+        else:
+            kept.append(row)
+    return kept, overflow
+
+
 def schedule(principal, offering_id=None):
     """Next 90 days, scoped by the authenticated user's course memberships.
 
-    Querying each authorized course avoids accepting an arbitrary client list.
+    Batching database-authorized course IDs avoids per-course round trips.
+    Partitioned ranks preserve the original per-course limits and sentinels.
     Only a small bounded result reaches the frontend; deadlines do not expose
     the hidden exam/quiz answer material or private feedback.
     """
@@ -123,84 +152,97 @@ def schedule(principal, offering_id=None):
     truncated = len(ids) > 100
     # Apply effective deadline before filtering, ordering or limiting.
     personal = principal.role == 'STUDENT' and bool(getattr(settings, 'EDU69_INSTITUTIONAL_ENABLED', False))
-    for oid in ids[:100]:
-        due = 'a.DUE_DATE'
-        joins = ''
-        params = (oid,)
+    scope = tuple(ids[:100])
+    if not scope:
+        return {'timezone': settings.TIME_ZONE, 'events': [], 'truncated': truncated}
+    binds = ','.join('?' for _ in scope)
+    now = datetime.now(ZoneInfo(settings.TIME_ZONE))
+    due = 'a.DUE_DATE'
+    joins = ''
+    params = scope
+    if personal:
+        agg="MAX(CASE WHEN GRANT_STATE='GRANTED' THEN DUE_DATE END) KEEP (DENSE_RANK LAST ORDER BY REVISION)" if getattr(settings,'EDU75_FINAL_WORKFLOWS_ENABLED',False) else 'MAX(DUE_DATE)'
+        joins = f"LEFT JOIN (SELECT ASSIGNMENT_ID, {agg} AS GRANT_DUE FROM {object_name('EDU68_EXTENSION')} WHERE STUDENT_ID=? GROUP BY ASSIGNMENT_ID) dx ON dx.ASSIGNMENT_ID=a.ASSIGNMENT_ID"
+        due = 'GREATEST(a.DUE_DATE,NVL(dx.GRANT_DUE,a.DUE_DATE))'
+        params = (int(principal.student_id), *scope)
+    assignments = fetch_all(f'''
+        SELECT ranked.* FROM (
+        SELECT a.ASSIGNMENT_ID, a.ASSIGNMENT_TITLE, {due} AS DUE_DATE, a.DUE_DATE AS CLASS_DUE_DATE,
+               c.COURSE_CODE, COALESCE(gs.OFFERING_ID,a.OFFERING_ID) AS OFFERING_ID,
+               CASE WHEN a.COMPONENT_ID IS NULL THEN 'Y' ELSE 'N' END AS IS_PRACTICE,
+               ROW_NUMBER() OVER (PARTITION BY co.OFFERING_ID ORDER BY {due}, a.ASSIGNMENT_ID) AS COURSE_RANK
+        FROM {object_name('ASSIGNMENT')} a
+        LEFT JOIN {object_name('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=a.COMPONENT_ID
+        LEFT JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
+        JOIN {object_name('COURSE_OFFERING')} co
+             ON co.OFFERING_ID=COALESCE(gs.OFFERING_ID,a.OFFERING_ID)
+        JOIN {object_name('COURSE')} c ON c.COURSE_ID=co.COURSE_ID
+        {joins}
+        WHERE co.OFFERING_ID IN ({binds}) AND co.OFFERING_STATUS IN ('OPEN','PLANNED')
+          AND {due} BETWEEN LOCALTIMESTAMP - INTERVAL '1' DAY
+                               AND LOCALTIMESTAMP + INTERVAL '90' DAY
+        ) ranked WHERE COURSE_RANK <= 151 ORDER BY OFFERING_ID, COURSE_RANK''', params)
+    assignments, overflow = _ranked_course_rows(assignments, scope, 150)
+    truncated |= overflow
+    for r in assignments:
+        event = _schedule_entry('ASSIGNMENT', r['assignment_id'],
+            r['assignment_title'], r['due_date'], r['offering_id'],
+            r['course_code'], is_practice=r['is_practice']=='Y')
         if personal:
-            agg="MAX(CASE WHEN GRANT_STATE='GRANTED' THEN DUE_DATE END) KEEP (DENSE_RANK LAST ORDER BY REVISION)" if getattr(settings,'EDU75_FINAL_WORKFLOWS_ENABLED',False) else 'MAX(DUE_DATE)' 
-            joins = f"LEFT JOIN (SELECT ASSIGNMENT_ID, {agg} AS GRANT_DUE FROM {object_name('EDU68_EXTENSION')} WHERE STUDENT_ID=? GROUP BY ASSIGNMENT_ID) dx ON dx.ASSIGNMENT_ID=a.ASSIGNMENT_ID"
-            due = 'GREATEST(a.DUE_DATE,NVL(dx.GRANT_DUE,a.DUE_DATE))'
-            params = (int(principal.student_id), oid)
-        assignments = fetch_all(f'''
-            SELECT a.ASSIGNMENT_ID, a.ASSIGNMENT_TITLE, {due} AS DUE_DATE, a.DUE_DATE AS CLASS_DUE_DATE,
-                   c.COURSE_CODE, COALESCE(gs.OFFERING_ID,a.OFFERING_ID) AS OFFERING_ID,
-                   CASE WHEN a.COMPONENT_ID IS NULL THEN 'Y' ELSE 'N' END AS IS_PRACTICE
-            FROM {object_name('ASSIGNMENT')} a
-            LEFT JOIN {object_name('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=a.COMPONENT_ID
-            LEFT JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
-            JOIN {object_name('COURSE_OFFERING')} co
-                 ON co.OFFERING_ID=COALESCE(gs.OFFERING_ID,a.OFFERING_ID)
-            JOIN {object_name('COURSE')} c ON c.COURSE_ID=co.COURSE_ID
-            {joins}
-            WHERE co.OFFERING_ID=? AND co.OFFERING_STATUS IN ('OPEN','PLANNED')
-              AND {due} BETWEEN LOCALTIMESTAMP - INTERVAL '1' DAY
-                                   AND LOCALTIMESTAMP + INTERVAL '90' DAY
-            ORDER BY {due},a.ASSIGNMENT_ID FETCH FIRST 151 ROWS ONLY''', params)
-        truncated |= len(assignments) > 150
-        for r in assignments[:150]:
-            event = _schedule_entry('ASSIGNMENT', r['assignment_id'],
-                r['assignment_title'], r['due_date'], r['offering_id'],
-                r['course_code'], is_practice=r['is_practice']=='Y')
-            if personal:
-                event['class_due_at'] = _iso(r['class_due_date'])
-                event['individual_extension'] = r['due_date'] > r['class_due_date']
-            events.append(event)
+            event['class_due_at'] = _iso(r['class_due_date'])
+            event['individual_extension'] = r['due_date'] > r['class_due_date']
+        events.append(event)
 
-        quizzes = fetch_all(f'''
-            SELECT q.QUIZ_ID, q.QUIZ_TITLE, q.OPEN_AT, q.CLOSE_AT, c.COURSE_CODE,
-                   COALESCE(gs.OFFERING_ID,q.OFFERING_ID) AS OFFERING_ID,
-                   CASE WHEN q.COMPONENT_ID IS NULL THEN 'Y' ELSE 'N' END AS IS_PRACTICE
-            FROM {object_name('QUIZ')} q
-            LEFT JOIN {object_name('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=q.COMPONENT_ID
-            LEFT JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
-            JOIN {object_name('COURSE_OFFERING')} co
-                 ON co.OFFERING_ID=COALESCE(gs.OFFERING_ID,q.OFFERING_ID)
-            JOIN {object_name('COURSE')} c ON c.COURSE_ID=co.COURSE_ID
-            WHERE co.OFFERING_ID=? AND co.OFFERING_STATUS IN ('OPEN','PLANNED')
-              AND (q.OPEN_AT BETWEEN LOCALTIMESTAMP - INTERVAL '1' DAY
-                                   AND LOCALTIMESTAMP + INTERVAL '90' DAY
-                OR q.CLOSE_AT BETWEEN LOCALTIMESTAMP - INTERVAL '1' DAY
-                                   AND LOCALTIMESTAMP + INTERVAL '90' DAY)
-            ORDER BY NVL(q.CLOSE_AT,q.OPEN_AT) FETCH FIRST 151 ROWS ONLY''', (oid,))
-        truncated |= len(quizzes) > 150
-        for r in quizzes[:150]:
-            for field, kind in [('open_at','QUIZ_OPEN'),('close_at','QUIZ_CLOSE')]:
-                if _in_window(r[field]):
-                    events.append(_schedule_entry(kind, r['quiz_id'],r['quiz_title'],
-                        r[field],r['offering_id'],r['course_code'],
-                        is_practice=r['is_practice']=='Y'))
+    quizzes = fetch_all(f'''
+        SELECT ranked.* FROM (
+        SELECT q.QUIZ_ID, q.QUIZ_TITLE, q.OPEN_AT, q.CLOSE_AT, c.COURSE_CODE,
+               COALESCE(gs.OFFERING_ID,q.OFFERING_ID) AS OFFERING_ID,
+               CASE WHEN q.COMPONENT_ID IS NULL THEN 'Y' ELSE 'N' END AS IS_PRACTICE,
+               ROW_NUMBER() OVER (PARTITION BY co.OFFERING_ID ORDER BY NVL(q.CLOSE_AT,q.OPEN_AT), q.QUIZ_ID) AS COURSE_RANK
+        FROM {object_name('QUIZ')} q
+        LEFT JOIN {object_name('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=q.COMPONENT_ID
+        LEFT JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
+        JOIN {object_name('COURSE_OFFERING')} co
+             ON co.OFFERING_ID=COALESCE(gs.OFFERING_ID,q.OFFERING_ID)
+        JOIN {object_name('COURSE')} c ON c.COURSE_ID=co.COURSE_ID
+        WHERE co.OFFERING_ID IN ({binds}) AND co.OFFERING_STATUS IN ('OPEN','PLANNED')
+          AND (q.OPEN_AT BETWEEN LOCALTIMESTAMP - INTERVAL '1' DAY
+                               AND LOCALTIMESTAMP + INTERVAL '90' DAY
+            OR q.CLOSE_AT BETWEEN LOCALTIMESTAMP - INTERVAL '1' DAY
+                               AND LOCALTIMESTAMP + INTERVAL '90' DAY)
+        ) ranked WHERE COURSE_RANK <= 151 ORDER BY OFFERING_ID, COURSE_RANK''', scope)
+    quizzes, overflow = _ranked_course_rows(quizzes, scope, 150)
+    truncated |= overflow
+    for r in quizzes:
+        for field, kind in [('open_at','QUIZ_OPEN'),('close_at','QUIZ_CLOSE')]:
+            if _in_window(r[field], now):
+                events.append(_schedule_entry(kind, r['quiz_id'],r['quiz_title'],
+                    r[field],r['offering_id'],r['course_code'],
+                    is_practice=r['is_practice']=='Y'))
 
-        exams = fetch_all(f'''
-            SELECT e.EXAM_ID, e.EXAM_TITLE, e.EXAM_DATE, e.START_TIME,
-                   c.COURSE_CODE, co.OFFERING_ID
-            FROM {object_name('EXAM')} e
-            JOIN {object_name('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=e.COMPONENT_ID
-            JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
-            JOIN {object_name('COURSE_OFFERING')} co ON co.OFFERING_ID=gs.OFFERING_ID
-            JOIN {object_name('COURSE')} c ON c.COURSE_ID=co.COURSE_ID
-            WHERE co.OFFERING_ID=? AND co.OFFERING_STATUS IN ('OPEN','PLANNED')
-              AND e.EXAM_DATE BETWEEN TRUNC(SYSDATE)-1 AND TRUNC(SYSDATE)+90
-            ORDER BY e.EXAM_DATE FETCH FIRST 151 ROWS ONLY''', (oid,))
-        truncated |= len(exams) > 150
-        for r in exams[:150]:
-            exam_at = r['exam_date']
-            has_time = bool(r['start_time'])
-            if has_time:
-                hour, minute = map(int, str(r['start_time']).split(':'))
-                exam_at = datetime.combine(exam_at.date(), time(hour, minute))
-            events.append(_schedule_entry('EXAM',r['exam_id'],r['exam_title'],
-                exam_at,r['offering_id'],r['course_code'],all_day=not has_time))
+    exams = fetch_all(f'''
+        SELECT ranked.* FROM (
+        SELECT e.EXAM_ID, e.EXAM_TITLE, e.EXAM_DATE, e.START_TIME,
+               c.COURSE_CODE, co.OFFERING_ID,
+               ROW_NUMBER() OVER (PARTITION BY co.OFFERING_ID ORDER BY e.EXAM_DATE,e.EXAM_ID) AS COURSE_RANK
+        FROM {object_name('EXAM')} e
+        JOIN {object_name('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=e.COMPONENT_ID
+        JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
+        JOIN {object_name('COURSE_OFFERING')} co ON co.OFFERING_ID=gs.OFFERING_ID
+        JOIN {object_name('COURSE')} c ON c.COURSE_ID=co.COURSE_ID
+        WHERE co.OFFERING_ID IN ({binds}) AND co.OFFERING_STATUS IN ('OPEN','PLANNED')
+          AND e.EXAM_DATE BETWEEN TRUNC(SYSDATE)-1 AND TRUNC(SYSDATE)+90
+        ) ranked WHERE COURSE_RANK <= 151 ORDER BY OFFERING_ID, COURSE_RANK''', scope)
+    exams, overflow = _ranked_course_rows(exams, scope, 150)
+    truncated |= overflow
+    for r in exams:
+        exam_at = r['exam_date']
+        has_time = bool(r['start_time'])
+        if has_time:
+            hour, minute = map(int, str(r['start_time']).split(':'))
+            exam_at = datetime.combine(exam_at.date(), time(hour, minute))
+        events.append(_schedule_entry('EXAM',r['exam_id'],r['exam_title'],
+            exam_at,r['offering_id'],r['course_code'],all_day=not has_time))
 
     events.sort(key=lambda e: (e['at'], e['id']))
     return {'timezone': settings.TIME_ZONE, 'events': events[:MAX_SCHEDULE_ITEMS],
@@ -332,26 +374,30 @@ MAX_RECOMMENDATIONS = 12
 def practice_recommendations(principal, offering_id=None):
     if principal.role != 'STUDENT':
         raise PermissionDeniedError('Practice recommendations are available to students only.')
-    ids = _course_ids(principal, offering_id)[:MAX_RECOMMENDED_COURSES]
+    scope = tuple(_course_ids(principal, offering_id)[:MAX_RECOMMENDED_COURSES])
     student_id = int(principal.student_id or 0)
     suggestions = []
-    for oid in ids:
+    if scope:
+        binds = ','.join('?' for _ in scope)
         quizzes = fetch_all(f'''
+            SELECT ranked.* FROM (
             SELECT q.QUIZ_ID, q.QUIZ_TITLE, q.MAX_ATTEMPTS, q.CLOSE_AT,
-                   c.COURSE_CODE,
+                   c.COURSE_CODE, co.OFFERING_ID,
                    (SELECT COUNT(*) FROM {object_name('QUIZ_ATTEMPT')} qa
                     WHERE qa.QUIZ_ID=q.QUIZ_ID AND qa.STUDENT_ID=?
                       AND qa.SUBMITTED_AT IS NOT NULL) AS COMPLETED,
                    (SELECT COUNT(*) FROM {object_name('QUIZ_ATTEMPT')} qa
                     WHERE qa.QUIZ_ID=q.QUIZ_ID AND qa.STUDENT_ID=?
-                      AND qa.SUBMITTED_AT IS NULL) AS STARTED
+                      AND qa.SUBMITTED_AT IS NULL) AS STARTED,
+                   ROW_NUMBER() OVER (PARTITION BY co.OFFERING_ID ORDER BY q.QUIZ_ID DESC) AS COURSE_RANK
             FROM {object_name('QUIZ')} q
             JOIN {object_name('COURSE_OFFERING')} co ON co.OFFERING_ID=q.OFFERING_ID
             JOIN {object_name('COURSE')} c ON c.COURSE_ID=co.COURSE_ID
-            WHERE q.COMPONENT_ID IS NULL AND q.OFFERING_ID=?
+            WHERE q.COMPONENT_ID IS NULL AND q.OFFERING_ID IN ({binds})
               AND (q.OPEN_AT IS NULL OR q.OPEN_AT <= LOCALTIMESTAMP)
               AND (q.CLOSE_AT IS NULL OR q.CLOSE_AT >= LOCALTIMESTAMP)
-            ORDER BY q.QUIZ_ID DESC FETCH FIRST 40 ROWS ONLY''', (student_id,student_id,oid))
+            ) ranked WHERE COURSE_RANK <= 40 ORDER BY OFFERING_ID, COURSE_RANK''', (student_id,student_id,*scope))
+        quizzes, _ = _ranked_course_rows(quizzes, scope, 40)
         for q in quizzes:
             done = int(q.get('completed') or 0)
             started = int(q.get('started') or 0)
@@ -361,7 +407,7 @@ def practice_recommendations(principal, offering_id=None):
             action = 'Resume your pending practice quiz' if started else (
                 'Try this practice quiz' if not done else 'Optional practice retake')
             suggestions.append({
-                'type': 'QUIZ', 'id': int(q['quiz_id']), 'offering_id': oid,
+                'type': 'QUIZ', 'id': int(q['quiz_id']), 'offering_id': int(q['offering_id']),
                 'course_code': str(q['course_code']), 'title': str(q['quiz_title']),
                 'reason': action, 'attempts_used': done,
                 'due_at': _iso(q.get('close_at')),
@@ -370,30 +416,33 @@ def practice_recommendations(principal, offering_id=None):
         personal = bool(getattr(settings, 'EDU69_INSTITUTIONAL_ENABLED', False))
         due = 'a.DUE_DATE'
         joins = ''
-        params = (student_id,oid)
+        params = (student_id,*scope)
         if personal:
-            agg="MAX(CASE WHEN GRANT_STATE='GRANTED' THEN DUE_DATE END) KEEP (DENSE_RANK LAST ORDER BY REVISION)" if getattr(settings,'EDU75_FINAL_WORKFLOWS_ENABLED',False) else 'MAX(DUE_DATE)' 
+            agg="MAX(CASE WHEN GRANT_STATE='GRANTED' THEN DUE_DATE END) KEEP (DENSE_RANK LAST ORDER BY REVISION)" if getattr(settings,'EDU75_FINAL_WORKFLOWS_ENABLED',False) else 'MAX(DUE_DATE)'
             joins = f"LEFT JOIN (SELECT ASSIGNMENT_ID,{agg} AS GRANT_DUE FROM {object_name('EDU68_EXTENSION')} WHERE STUDENT_ID=? GROUP BY ASSIGNMENT_ID) dx ON dx.ASSIGNMENT_ID=a.ASSIGNMENT_ID"
             due = 'GREATEST(a.DUE_DATE,NVL(dx.GRANT_DUE,a.DUE_DATE))'
-            params = (student_id,student_id,oid)
+            params = (student_id,student_id,*scope)
         assignments = fetch_all(f'''
+            SELECT ranked.* FROM (
             SELECT a.ASSIGNMENT_ID, a.ASSIGNMENT_TITLE, {due} AS DUE_DATE,
-                   c.COURSE_CODE,
+                   c.COURSE_CODE, co.OFFERING_ID,
                    (SELECT COUNT(*) FROM {object_name('ASSIGNMENT_SUBMISSION')} s
                     WHERE s.ASSIGNMENT_ID=a.ASSIGNMENT_ID AND s.STUDENT_ID=?
-                      AND s.SUBMISSION_STATUS IN ('SUBMITTED','LATE','GRADED','RETURNED')) AS SUBMISSIONS
+                      AND s.SUBMISSION_STATUS IN ('SUBMITTED','LATE','GRADED','RETURNED')) AS SUBMISSIONS,
+                   ROW_NUMBER() OVER (PARTITION BY co.OFFERING_ID ORDER BY {due} NULLS LAST,a.ASSIGNMENT_ID) AS COURSE_RANK
             FROM {object_name('ASSIGNMENT')} a
             JOIN {object_name('COURSE_OFFERING')} co ON co.OFFERING_ID=a.OFFERING_ID
             JOIN {object_name('COURSE')} c ON c.COURSE_ID=co.COURSE_ID
             {joins}
-            WHERE a.COMPONENT_ID IS NULL AND a.OFFERING_ID=?
+            WHERE a.COMPONENT_ID IS NULL AND a.OFFERING_ID IN ({binds})
               AND ({due} IS NULL OR {due} >= LOCALTIMESTAMP)
-            ORDER BY {due} NULLS LAST,a.ASSIGNMENT_ID FETCH FIRST 40 ROWS ONLY''', params)
+            ) ranked WHERE COURSE_RANK <= 40 ORDER BY OFFERING_ID, COURSE_RANK''', params)
+        assignments, _ = _ranked_course_rows(assignments, scope, 40)
         for a in assignments:
             if int(a.get('submissions') or 0):
                 continue  # Avoid suggesting a completed assignment as missing.
             suggestions.append({
-                'type': 'ASSIGNMENT', 'id': int(a['assignment_id']), 'offering_id': oid,
+                'type': 'ASSIGNMENT', 'id': int(a['assignment_id']), 'offering_id': int(a['offering_id']),
                 'course_code': str(a['course_code']), 'title': str(a['assignment_title']),
                 'reason': 'Practice assignment not yet submitted',
                 'due_at': _iso(a.get('due_date')), 'priority': 2,

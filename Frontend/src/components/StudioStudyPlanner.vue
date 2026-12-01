@@ -1,9 +1,11 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { persistTasks, loadWorkspace } from '../utils/learningWorkspace.js'
-import { exportStudyTasks, importStudyTasks } from '../utils/studyPlanner.js'
+import { getAuthEpoch } from '../services/http.js'
+import { exportStudyTasks, importStudyTasks, addScheduledTask } from '../utils/studyPlanner.js'
 const props = defineProps({ username: { type: String, required: true } })
 const title = ref(''), date = ref(''), tasks = ref([]), showingDone = ref(false), saved = ref(true), importError=ref(''), importMessage=ref(''), fileInput=ref(null)
+let generation=0
 const pending = computed(() => tasks.value.filter(t => !t.done).sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999')))
 const completed = computed(() => tasks.value.filter(t => t.done))
 function sync() { tasks.value = loadWorkspace(props.username).tasks }
@@ -22,20 +24,29 @@ function exportTasks() {
   const a = document.createElement('a'); a.href = url; a.download = 'edusphere-study-planner.json';a.click()
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
+function addAcademicTask(event,timezone){
+  importError.value='';importMessage.value=''
+  try { const result=addScheduledTask(tasks.value,event,timezone);if(result.added){tasks.value=result.tasks;save()};importMessage.value=result.added?'Academic activity copied to your local checklist.':'This activity is already in your local checklist.' }
+  catch(e){importError.value=e.message}
+}
+defineExpose({addAcademicTask})
 async function importTasks(event) {
+  const ticket=++generation,owner=props.username,epoch=getAuthEpoch(),current=()=>ticket===generation&&owner===props.username&&epoch===getAuthEpoch()
   importError.value = ''; importMessage.value = ''
   const file = event.target.files?.[0]
   if (!file) return
   try {
     if (file.size > 150000) throw new Error('Planner file is too large.')
-    const result = importStudyTasks(await file.text(), tasks.value)
+    const text=await file.text();if(!current())return
+    const result = importStudyTasks(text, tasks.value)
     tasks.value = result.tasks
     save()
     importMessage.value = `${result.added} task(s) imported. Existing tasks were preserved.`
-  } catch(e) { importError.value = e.message }
-  finally { event.target.value = '' }
+  } catch(e) { if(current())importError.value = e.message }
+  finally { if(current())event.target.value = '' }
 }
-watch(() => props.username, sync)
+watch(() => props.username,()=>{generation++;title.value='';date.value='';showingDone.value=false;importError.value='';importMessage.value='';saved.value=true;if(fileInput.value)fileInput.value.value='';sync()},{flush:'sync'})
+onUnmounted(()=>{generation++})
 onMounted(sync)
 </script>
 <template>

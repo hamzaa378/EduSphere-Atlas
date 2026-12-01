@@ -1,3 +1,4 @@
+import { academicId, assessmentLink } from './lmsNavigation.js'
 const clean = v => String(v ?? '').trim().toLowerCase()
 export function filterActivities(rows,{kind='ALL',query='',format='ALL',titleKey='assignment_title'}={}){
  const q=clean(query)
@@ -15,7 +16,6 @@ export function filterMaterials(rows,{query='',type='ALL'}={}){
  return (Array.isArray(rows)?rows:[]).filter(r=>(type==='ALL'||r.material_type===type)&&clean(r.material_title).includes(clean(query)))
 }
 export function assignmentReviewLink(offeringId,assignmentId){
- const valid=v=>/^[1-9]\d*$/.test(String(v))&&Number.isSafeInteger(Number(v))&&Number(v)<=2147483647
- if(!valid(offeringId)||!valid(assignmentId))return null
- return `/offerings/${offeringId}?tab=assignments&review_assignment=${assignmentId}`
+ if(!academicId(offeringId)||!academicId(assignmentId))return null
+ return assessmentLink(offeringId,assignmentId,'ASSIGNMENT','INSTRUCTOR')
 }

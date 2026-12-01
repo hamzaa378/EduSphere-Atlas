@@ -563,31 +563,42 @@ class AssignmentService:
         validate_positive_integer(submission_id, 'submission_id')
         if not isinstance(feedback, str) or len(feedback) > 1000:
             raise ValidationError('Feedback must be text of at most 1000 characters.')
+        # Reject unauthorized requests before taking any row lock.
         assignment = get_assignment(assignment_id)
         if not assignment:
             raise NotFoundError('Assignment not found.')
         if not instructor_owns_offering(instructor_id, assignment['offering_id']):
             raise PermissionDeniedError('Instructor is not assigned to this offering.')
-        normalized_marks = None
-        if set_practice_marks and assignment.get('has_rubric') == 'Y':
-            raise ValidationError('Use criterion-level rubric grading for this assignment.')
-        if set_practice_marks:
-            if assignment['component_id'] is not None:
-                raise ValidationError('Only practice assignments accept practice scores.')
-            if practice_marks not in ('', None):
-                try:
-                    normalized_marks = Decimal(str(practice_marks))
-                    maximum = Decimal(str(assignment['practice_max_marks']))
-                except (InvalidOperation, ValueError, TypeError) as exc:
-                    raise ValidationError('Practice marks must be a valid number.') from exc
-                if (not normalized_marks.is_finite() or normalized_marks < 0
-                        or normalized_marks > maximum
-                        or normalized_marks.as_tuple().exponent < -2):
-                    raise ValidationError('Practice marks must be between 0 and the practice maximum (two decimals).')
-        if record_submission_feedback(
-            assignment_id, submission_id, feedback,
-            practice_marks=float(normalized_marks) if normalized_marks is not None else None,
-            set_marks=set_practice_marks,
-        ) != 1:
-            raise NotFoundError('Submission not found in this assignment.')
+        # Serialize with rubric/configuration edits and submission creation.
+        # Re-read the assignment and authorization after acquiring the lock.
+        with oracle_transaction():
+            if not lock_assignment_for_submission(assignment_id):
+                raise NotFoundError('Assignment not found.')
+            assignment = get_assignment(assignment_id)
+            if not assignment:
+                raise NotFoundError('Assignment not found.')
+            if not instructor_owns_offering(instructor_id, assignment['offering_id']):
+                raise PermissionDeniedError('Instructor is not assigned to this offering.')
+            normalized_marks = None
+            if set_practice_marks and assignment.get('has_rubric') == 'Y':
+                raise ValidationError('Use criterion-level rubric grading for this assignment.')
+            if set_practice_marks:
+                if assignment['component_id'] is not None:
+                    raise ValidationError('Only practice assignments accept practice scores.')
+                if practice_marks not in ('', None):
+                    try:
+                        normalized_marks = Decimal(str(practice_marks))
+                        maximum = Decimal(str(assignment['practice_max_marks']))
+                    except (InvalidOperation, ValueError, TypeError) as exc:
+                        raise ValidationError('Practice marks must be a valid number.') from exc
+                    if (not normalized_marks.is_finite() or not maximum.is_finite()
+                            or normalized_marks < 0 or normalized_marks > maximum
+                            or normalized_marks.as_tuple().exponent < -2):
+                        raise ValidationError('Practice marks must be between 0 and the practice maximum (two decimals).')
+            if record_submission_feedback(
+                assignment_id, submission_id, feedback,
+                practice_marks=float(normalized_marks) if normalized_marks is not None else None,
+                set_marks=set_practice_marks,
+            ) != 1:
+                raise NotFoundError('Submission not found in this assignment.')
         return {'message':'Course feedback and practice points saved; official marks unchanged.'}

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import { courseResourceLink } from '../../utils/lmsNavigation.js'
 import { api } from '../../services/api.js'
 import { toast } from '../../stores/toast.js'
 import { auth } from '../../stores/auth.js'
@@ -155,7 +156,7 @@ async function saveGoal(){
   catch(e){error.value=e.message||'Goal was not saved.'}
   finally{savingGoal.value=false}
 }
-function pathLink(path){return typeof path==='string' && path.startsWith(`/offerings/${props.offeringId}?tab=`) ? path : null}
+function pathLink(path){return courseResourceLink(path,props.offeringId)}
 onMounted(()=>{load();if(instructor.value)api.academics.instructorOfferings().then(items=>{sourceClasses.value=(Array.isArray(items)?items:(items?.results||[])).filter(x=>Number(x.offering_id)!==Number(props.offeringId))}).catch(()=>{})})
 watch(()=>props.offeringId,()=>{cancelLessonEdit();load()})
 </script>

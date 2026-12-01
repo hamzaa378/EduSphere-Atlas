@@ -18,8 +18,8 @@ def fixture():
     env = {'PermissionDeniedError': PermissionDeniedError, 'ValidationError': ValidationError,
            'MAX_RECOMMENDED_COURSES': 12, 'MAX_RECOMMENDATIONS': 12,
            'object_name': lambda name: 'OWNER.'+name, 'fetch_all': Mock(),
-           '_course_ids': Mock(return_value=[3]), '_iso': lambda dt: dt.isoformat() if dt else None}
-    exec(compile(ast.Module(body=[names['practice_recommendations']], type_ignores=[]), str(SOURCE), 'exec'), env)
+           'settings': SimpleNamespace(), '_course_ids': Mock(return_value=[3]), '_iso': lambda dt: dt.isoformat() if dt else None}
+    exec(compile(ast.Module(body=[names['_positive_id'], names['_ranked_course_rows'], names['practice_recommendations']], type_ignores=[]), str(SOURCE), 'exec'), env)
     return env
 
 
@@ -38,9 +38,9 @@ class RecommendationsTests(TestCase):
     def test_student_scoped_to_own_id_and_authorized_offering(self):
         env=fixture()
         env['fetch_all'].side_effect=[
-            [{'quiz_id':165, 'quiz_title':'Practice quiz','max_attempts':3,'completed':0,
+            [{'offering_id':3,'course_rank':1,'quiz_id':165, 'quiz_title':'Practice quiz','max_attempts':3,'completed':0,
               'started':0,'course_code':'CS101','close_at':None}],
-            [{'assignment_id':28,'assignment_title':'Practice assignment',
+            [{'offering_id':3,'course_rank':1,'assignment_id':28,'assignment_title':'Practice assignment',
               'submissions':0,'due_date':datetime(2026,11,10,14), 'course_code':'CS101'}],
         ]
         result=env['practice_recommendations'](self.principal(),3)
@@ -57,16 +57,16 @@ class RecommendationsTests(TestCase):
     def test_completed_activities_omitted(self):
         env=fixture()
         env['fetch_all'].side_effect=[
-            [{'quiz_id':1,'quiz_title':'Done','max_attempts':3,'completed':3,'started':0,'course_code':'CS','close_at':None}],
-            [{'assignment_id':1,'assignment_title':'Done','submissions':1,'course_code':'CS','due_date':None}],
+            [{'offering_id':3,'course_rank':1,'quiz_id':1,'quiz_title':'Done','max_attempts':3,'completed':3,'started':0,'course_code':'CS','close_at':None}],
+            [{'offering_id':3,'course_rank':1,'assignment_id':1,'assignment_title':'Done','submissions':1,'course_code':'CS','due_date':None}],
         ]
         self.assertEqual(env['practice_recommendations'](self.principal())['recommendations'],[])
 
     def test_resume_and_optional_retry_are_distinct(self):
         env=fixture()
         env['fetch_all'].side_effect=[
-            [{'quiz_id':1,'quiz_title':'Started','max_attempts':3,'completed':0,'started':1,'course_code':'CS','close_at':None},
-             {'quiz_id':2,'quiz_title':'Retake','max_attempts':3,'completed':1,'started':0,'course_code':'CS','close_at':None}],
+            [{'offering_id':3,'course_rank':1,'quiz_id':1,'quiz_title':'Started','max_attempts':3,'completed':0,'started':1,'course_code':'CS','close_at':None},
+             {'offering_id':3,'course_rank':2,'quiz_id':2,'quiz_title':'Retake','max_attempts':3,'completed':1,'started':0,'course_code':'CS','close_at':None}],
             [],
         ]
         result=env['practice_recommendations'](self.principal())['recommendations']
@@ -74,8 +74,8 @@ class RecommendationsTests(TestCase):
 
     def test_bounded_courses_and_results(self):
         env=fixture(); env['_course_ids'].return_value=list(range(1,30))
-        env['fetch_all'].side_effect=lambda sql,params: ([{'quiz_id':i,'quiz_title':'Q','max_attempts':3,
-              'completed':0,'started':0,'course_code':'CS','close_at':None} for i in range(30)] if 'FROM OWNER.QUIZ q' in sql else [])
+        env['fetch_all'].side_effect=lambda sql,params: ([{'offering_id':i,'course_rank':1,'quiz_id':i,'quiz_title':'Q','max_attempts':3,
+              'completed':0,'started':0,'course_code':'CS','close_at':None} for i in range(1,13)] if 'FROM OWNER.QUIZ q' in sql else [])
         result=env['practice_recommendations'](self.principal())
         self.assertEqual(len(result['recommendations']),12)
-        self.assertEqual(env['fetch_all'].call_count,24)
+        self.assertEqual(env['fetch_all'].call_count,2)

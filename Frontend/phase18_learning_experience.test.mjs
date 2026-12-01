@@ -29,7 +29,7 @@ test('course pathways, inbox, progress and grade simulator connected to real API
  const workspace=read('./src/views/OfferingWorkspaceView.vue')
  const dash=read('./src/views/student/StudentDashboardView.vue')
  const grades=read('./src/views/student/StudentPerformanceView.vue')
- for(const name of ['path: id','createModule:','updateModule:','createLesson:','completion:','goal: id','saveGoal:','dashboard: ()','inbox: (','read: id'])assert.ok(api.includes(name),name)
+ for(const name of ['path: (id, signal)','createModule:','updateModule:','createLesson:','completion:','goal: id','saveGoal:','dashboard: ()','inbox: (','read: id'])assert.ok(api.includes(name),name)
  assert.ok(router.includes('/notifications'))
  assert.ok(workspace.includes('WorkspaceLearningPathTab'))
  assert.ok(dash.includes('StudioLearningPulse'))

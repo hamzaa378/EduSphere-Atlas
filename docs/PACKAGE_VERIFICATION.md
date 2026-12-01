@@ -71,3 +71,15 @@ See [Preview 5D](PREVIEW_5D.md). All 739 Preview 5C source hashes matched. Porta
 ## Preview 5 consolidated GitHub distribution
 
 See [consolidated Windows evidence and limitations](PREVIEW_5_CONSOLIDATED.md). This source release changes documentation only and regenerates the source manifest. Live sign-in/tab smoke checks are user-reported; exhaustive acceptance and owner audit are pending.
+
+## Preview 6A transport reliability
+
+See [Preview 6A](PREVIEW_6A.md). Portable gates: 1,144 backend executions, 567 frontend tests, 114 Vue SFCs and six installer checks. Database and Docker source retained. Full Windows compilation deferred.
+
+## Preview 6B backend query batching
+
+See [Preview 6B](PREVIEW_6B.md) for the batched planning queries, query-count contract and verification limitations. The 748 Preview 6A source hashes matched; schema and judge source unchanged. Native Oracle execution plans, timings and Windows compilation remain deferred.
+
+## Preview 6C frontend progressive loading
+
+See [Preview 6C](PREVIEW_6C.md) for source changes, request-count model and verification boundaries. All 750 Preview 6B hashes verified. Backend, database and judge source unchanged. Full Windows build deferred.

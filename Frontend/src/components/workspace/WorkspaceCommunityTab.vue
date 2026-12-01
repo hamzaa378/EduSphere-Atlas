@@ -1,4 +1,5 @@
 <script setup>
+import { courseResourceLink } from '../../utils/lmsNavigation.js'
 import OfficialGroups from './OfficialGroups.vue'
 import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { api } from '../../services/api.js'
@@ -153,7 +154,7 @@ onMounted(()=>{if(auth.state.user)refresh()})
       <p class="community-count" role="status">{{filteredItems.length}} of {{items.length}} private items</p>
       <div v-if="!items.length" class="community-card"><h3>No saved notes yet</h3><p>Bookmark a lecture or create revision notes.</p></div>
       <div v-else-if="!filteredItems.length" class="community-card">No items match your filters.</div>
-      <article v-for="item in filteredItems" :key="item.item_id" class="community-card"><div class="community-heading"><h3>{{item.title}}</h3><span>{{item.item_kind}}</span></div><p class="community-muted">Updated {{stamp(item.updated_at)}}</p><p class="community-preserve">{{item.body}}</p><div class="community-actions"><RouterLink v-if="item.resource_path" class="btn" :to="item.resource_path">Open resource</RouterLink><button class="btn" type="button" @click="editStudyItem(item)" :disabled="pending||loading">Edit</button><button class="btn" type="button" @click="removeStudy(item.item_id)" :disabled="pending||loading">Delete</button></div></article>
+      <article v-for="item in filteredItems" :key="item.item_id" class="community-card"><div class="community-heading"><h3>{{item.title}}</h3><span>{{item.item_kind}}</span></div><p class="community-muted">Updated {{stamp(item.updated_at)}}</p><p class="community-preserve">{{item.body}}</p><div class="community-actions"><RouterLink v-if="courseResourceLink(item.resource_path,offeringId)" class="btn" :to="courseResourceLink(item.resource_path,offeringId)">Open resource</RouterLink><button class="btn" type="button" @click="editStudyItem(item)" :disabled="pending||loading">Edit</button><button class="btn" type="button" @click="removeStudy(item.item_id)" :disabled="pending||loading">Delete</button></div></article>
     </section>
     <OfficialGroups v-else-if="mode==='official'" :key="contextKey" :offering-id="offeringId" :instructor="instructor" :student="student" :assignments="assignments" />
     <section v-else class="community-stack">

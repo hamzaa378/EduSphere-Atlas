@@ -9,7 +9,8 @@ import { dueLabel } from '../utils/deadlineRadar.js'
 import { buildIcs, workloadByDay } from '../utils/studioExtras.js'
 import { normalizeSchedule, dueSoon, reminderKey, reminderCandidates } from '../utils/deadlineReminders.js'
 
-const props = defineProps({ courses: { type:Array, default:()=>[] }, exams: { type:Array, default:()=>[] } })
+const emit=defineEmits(['plan'])
+const props = defineProps({ planning:Boolean,courses: { type:Array, default:()=>[] }, exams: { type:Array, default:()=>[] } })
 const items = ref([]), busy = ref(false), failed = ref(''), enabled = ref(false)
 const kind=ref('ALL'), progress=ref('ALL'), timing=ref('ALL'), search=ref(''), timezone=ref('UTC'), showAll=ref(false), courseFilter=ref('ALL'), attentionOnly=ref(false), now=ref(Date.now())
 const availableCourses=computed(()=>[...new Map(items.value.map(e=>[offeringKey(e.offeringId),e.course])).entries()].filter(([id])=>id).sort((a,b)=>a[1].localeCompare(b[1])||Number(a[0])-Number(b[0])))
@@ -123,11 +124,11 @@ onUnmounted(() => { ++ticket; clearInterval(timer); document.removeEventListener
     <p class="muted">{{filtered.length}} matching scheduled events. The window is one day back and 90 days ahead; a submitted attempt is not a completion or grade decision.</p>
     <div v-if="busy" class="studio-soft-empty">Loading your authorized schedule…</div>
     <div v-else-if="next.length" class="studio-deadline-list">
-      <RouterLink v-for="event in next" :key="event.id" :to="event.to" class="studio-deadline">
+      <div v-for="event in next" :key="event.id"><RouterLink :to="event.to" class="studio-deadline">
         <span class="studio-deadline-marker">{{ event.kind==='ASSIGNMENT'?'A':event.kind==='EXAM'?'E':'Q' }}</span>
         <span class="studio-deadline-details"><strong>{{event.name}}</strong><small>{{event.course}} · {{event.kind.replace('_',' ')}} · {{progressLabel[event.progress]}} · {{event.is_practice?'Practice':'Scheduled'}}{{event.individual_extension?' · Individual extension':''}}</small></span>
         <span class="studio-deadline-date">{{ event.all_day ? `${String(event.at).slice(0,10)} (date only)` : dueLabel(event.at,new Date(now)) }}</span>
-      </RouterLink>
+      </RouterLink><button v-if="planning" type="button" class="btn btn-soft btn-sm" @click="emit('plan',event,timezone)">Add to study checklist</button></div>
     </div>
     <div v-else class="studio-soft-empty">{{failed ? 'Schedule unavailable or incomplete.' : 'No scheduled activities match these filters.'}}</div>
     <button v-if="!busy&&filtered.length>5" type="button" class="btn btn-soft btn-sm" @click="showAll=!showAll">{{showAll?'Show first five':'Show all matching'}}</button>

@@ -6,7 +6,7 @@ from test_phase64_productivity import sandbox, user, activity
 class DeadlineTests(TestCase):
     def setup_calendar(self,enabled=True,role='STUDENT'):
         e=schedule_sandbox();e['settings'].EDU69_INSTITUTIONAL_ENABLED=enabled;e['_course_ids']=lambda *a:[4]
-        e['fetch_all'].side_effect=[[dict(assignment_id=1,assignment_title='Work',due_date=datetime(2026,12,20),class_due_date=datetime(2026,12,1),offering_id=4,course_code='CS1',is_practice='N')],[],[]]
+        e['fetch_all'].side_effect=[[dict(assignment_id=1,assignment_title='Work',due_date=datetime(2026,12,20),class_due_date=datetime(2026,12,1),offering_id=4,course_rank=1,course_code='CS1',is_practice='N')],[],[]]
         return e,e['schedule'](principal(role))
     def test_student_join(self):
         e,r=self.setup_calendar();sql,params=e['fetch_all'].call_args_list[0].args

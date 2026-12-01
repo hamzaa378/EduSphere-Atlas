@@ -1,4 +1,5 @@
 <script setup>
+import { academicId } from '../../utils/lmsNavigation.js'
 import {feedbackChanges,nextCriterionId,rubricScorePreview,reusableRubric} from '../../utils/assignmentReviewBatch.js'
 import {filterActivities} from '../../utils/lmsActivityFilters.js'
 import {outputMatches,comparisonLabels} from '../../utils/outputComparison.js'
@@ -57,11 +58,12 @@ function samplePasses(result,expected){
   return result?.status==='success'&&outputMatches(result.stdout,typeof expected==='string'?{expected_output:expected}:expected)
 }
 function sampleVerdict(result,expected){return samplePasses(result,expected)?'Output matches expected':`Status: ${result?.status||'unknown'} · Output differs`}
-async function fetchPublicSamples(assignmentId){
+async function fetchPublicSamples(assignmentId,valid=()=>true){
+  const epoch=getAuthEpoch(),offering=props.offeringId
   if(!assignmentId)return []
   const data=await api.assignments.publicSamples(Number(assignmentId))
   if(!Array.isArray(data?.samples)||data.samples.some(c=>typeof c.input!=='string'||typeof c.expected_output!=='string'))throw new Error('Invalid public sample response.')
-  publicSampleCache.value={...publicSampleCache.value,[String(assignmentId)]:data.samples}
+  if(valid()&&epoch===getAuthEpoch()&&offering===props.offeringId)publicSampleCache.value={...publicSampleCache.value,[String(assignmentId)]:data.samples}
   return data.samples
 }
 const debugTrace=ref(null),debugging=ref(false)
@@ -160,11 +162,12 @@ function discardAssignmentDraft() {
 function saveDraftNow(){const snapshot=draftSnapshot();if(!snapshot){toast.error('Enter some source or text before saving a draft.');return}flushDraft();persistDraft(snapshot)}
 watch(()=>[submitForm.submission_text,submitForm.source_language,submitForm.project_files_text,submitForm.custom_input,submitForm.submission_kind,webDraft.value.html,webDraft.value.css,webDraft.value.js],scheduleDraft)
 watch(draftDevice,device=>{const snapshot=draftSnapshot();if(snapshot){flushDraft();persistDraft(snapshot,device)}})
+let selectionGeneration=0
 let openedAssignmentFromUrl=false
 watch(()=>[props.assignments,route.query.assignment],()=>{
   if(openedAssignmentFromUrl || !props.isStudent || submitForm.assignment_id)return
-  const id=Number(route.query.assignment)
-  if(!Number.isSafeInteger(id)||id<=0||!props.assignments.some(a=>Number(a.assignment_id)===id))return
+  const raw=academicId(route.query.assignment), id=Number(raw)
+  if(!raw||!props.assignments.some(a=>academicId(a.assignment_id)===raw))return
   openedAssignmentFromUrl=true
   submitForm.assignment_id=id
   chooseAssignment()
@@ -229,7 +232,7 @@ const reviewLoading=ref(false),reviewError=ref(''),historyLoading=ref(false),his
 let reviewGeneration=0,historyGeneration=0,contentGeneration=0,rubricGeneration=0
 const reviewLatest=computed(()=>latestRows(reviewRows.value,reviewAssignmentId.value))
 function clearStoredContent(){contentGeneration++;displayedSubmission.value=null;loadingContent.value=false;storedSampleAssignmentId.value=null;storedSampleResults.value={};storedSamplesError.value=''}
-function resetReviewContext(){reviewGeneration++;historyGeneration++;rubricGeneration++;rubricEditing.value=null;rubricSourceId.value='';rubricDraft.value={criteria:[]};rubricBusy.value=false;clearStoredContent();reviewRows.value=[];reviewTitle.value='';reviewAssignmentId.value=null;reviewRubric.value=null;reviewLoading.value=false;reviewError.value='';myHistory.value=[];myHistoryTitle.value='';myHistoryAssignmentId.value=null;myHistoryRubric.value=null;historyLoading.value=false;historyError.value=''}
+function resetReviewContext(){selectionGeneration++;studentRubric.value=null;publicSampleCache.value={};reviewGeneration++;historyGeneration++;rubricGeneration++;rubricEditing.value=null;rubricSourceId.value='';rubricDraft.value={criteria:[]};rubricBusy.value=false;clearStoredContent();reviewRows.value=[];reviewTitle.value='';reviewAssignmentId.value=null;reviewRubric.value=null;reviewLoading.value=false;reviewError.value='';myHistory.value=[];myHistoryTitle.value='';myHistoryAssignmentId.value=null;myHistoryRubric.value=null;historyLoading.value=false;historyError.value=''}
 watch(()=>[props.offeringId,auth.state.user],resetReviewContext,{flush:'sync'})
 onUnmounted(resetReviewContext)
 const reviewStatuses=computed(()=>[...new Set(reviewRows.value.map(r=>String(r.submission_status||'UNKNOWN')))].sort())
@@ -281,22 +284,27 @@ onMounted(async()=>{window.addEventListener('pagehide',flushDraft);try{const dat
 onUnmounted(()=>{window.removeEventListener('pagehide',flushDraft);flushDraft()})
 function resetSubmission(){webDraft.value=initialWebDraft();debugTrace.value=null;sampleRunResults.value={};submitForm.submission_text='';submitForm.custom_input='';submitForm.project_files_text='{}';selectedFile.value=null;if(fileInput.value)fileInput.value.value=''}
 async function chooseAssignment(){
-  resetSubmission();enabledLanguages.value=[];languageError.value='';sampleLoadError.value='';studentRubric.value=null;submitForm.submission_kind=codeOnly.value?'CODE':'TEXT';
-  if(selectedAssignment.value){try{studentRubric.value=(await api.assignments.rubric(selectedAssignment.value.assignment_id))?.rubric||null}catch(e){toast.error('Rubric unavailable: '+e.message)}}
-  if(!codeOnly.value){checkRestorableDraft();return}
-  const requestId=String(submitForm.assignment_id);languageLoading.value=true
+  const ticket=++selectionGeneration,epoch=getAuthEpoch(),requestId=String(submitForm.assignment_id),offering=props.offeringId
+  const current=()=>ticket===selectionGeneration&&epoch===getAuthEpoch()&&offering===props.offeringId&&String(submitForm.assignment_id)===requestId
+  resetSubmission();languageLoading.value=false;enabledLanguages.value=[];languageError.value='';sampleLoadError.value='';studentRubric.value=null;submitForm.submission_kind=codeOnly.value?'CODE':'TEXT';
+  const coding=codeOnly.value
+  if(coding)languageLoading.value=true
+  if(selectedAssignment.value){try{const data=await api.assignments.rubric(Number(requestId));if(!current())return;studentRubric.value=data?.rubric||null}catch(e){if(!current())return;toast.error('Rubric unavailable: '+e.message)}}
+  if(!current())return
+  if(!coding){checkRestorableDraft();return}
   try{
     const data=await api.assignments.languagesForAssignment(Number(requestId))
-    if(String(submitForm.assignment_id)!==requestId)return
+    if(!current())return
     enabledLanguages.value=Array.isArray(data?.languages)?data.languages:[]
-    try{await fetchPublicSamples(Number(requestId))}catch(error){sampleLoadError.value=error.message}
+    try{await fetchPublicSamples(Number(requestId),current)}catch(error){if(current())sampleLoadError.value=error.message}
+    if(!current())return
     submitForm.source_language=enabledLanguages.value[0]||''
     if(!enabledLanguages.value.length)languageError.value='No languages are enabled for this assignment.'
   }catch(e){
-    if(String(submitForm.assignment_id)!==requestId)return
+    if(!current())return
     enabledLanguages.value=[];submitForm.source_language='';languageError.value=e.message
     toast.error(e.message)
-  }finally{if(String(submitForm.assignment_id)===requestId){languageLoading.value=false;checkRestorableDraft()}}
+  }finally{if(current()){languageLoading.value=false;checkRestorableDraft()}}
 }
 function chooseFile(e){const file=e.target.files?.[0]||null;if(file&&file.size>MAX_SUBMISSION_FILE_BYTES){selectedFile.value=null;e.target.value='';toast.error('File limit: 4 MiB.');return}selectedFile.value=file}
 function editorTab(e){if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&codeOnly.value){e.preventDefault();runCustom();return}if(e.key!=='Tab')return;e.preventDefault();const el=e.target,start=el.selectionStart,end=el.selectionEnd;submitForm.submission_text=submitForm.submission_text.slice(0,start)+'  '+submitForm.submission_text.slice(end);requestAnimationFrame(()=>{el.selectionStart=el.selectionEnd=start+2})}
@@ -553,7 +561,7 @@ let lastReviewLink=''
 watch(()=>[props.offeringId,props.assignments,route.query.review_assignment,props.isInstructor],()=>{
  if(!props.isInstructor||auth.state.user?.role!=='INSTRUCTOR')return
  const raw=route.query.review_assignment
- if(typeof raw!=='string'||!(/^[1-9]\d*$/.test(raw)))return
+ if(!academicId(raw))return
  const row=props.assignments.find(a=>String(a.assignment_id)===raw)
  const key=`${props.offeringId}:${raw}`
  if(!row||key===lastReviewLink||bulkBusy.value||savingRow.value!==null)return

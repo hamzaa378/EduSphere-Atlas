@@ -74,6 +74,6 @@ test('next deadline uses the earliest valid future date with stable ties',()=>{
 test('course hero distinguishes failed activity retrieval from zero activities',()=>{
   const s=read('./src/components/StudioCourseControlCenter.vue'),view=read('./src/views/OfferingWorkspaceView.vue')
   assert.match(s,/Assignment deadlines unavailable/);assert.match(s,/available\('Assignments'\)\?practiceAssignments.length:'—'/)
-  assert.match(s,/emit\('navigate','path'\)/);assert.match(view,/unavailableSections.value.push\(label\)/)
+  assert.match(s,/emit\('navigate','path'\)/);assert.match(view,/sectionState.value\[label\]!=='ready'/)
   assert.match(view,/:unavailable-sections="unavailableSections"/)
 })
