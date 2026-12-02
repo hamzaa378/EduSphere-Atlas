@@ -72,6 +72,14 @@ class ServiceTests(unittest.TestCase):
     def test_review_current(self):
         result=self.review(self.version,notes='Updated');self.assertEqual(result['final_marks'],4)
         self.env['update_grading_review'].assert_called_once()
+    def test_review_preserves_automatic_verdict_evidence(self):
+        from quiz.verdict_summary import attach_verdict_counts,read_verdict_counts
+        self.grades[0]['grading_note']=attach_verdict_counts('Automatic.',['pass','wrong_output'])
+        revision=grading_revision(self.header,self.grades)
+        self.review(revision,question_reviews=[{'question_id':1,'marks_awarded':5,'feedback':'Instructor override.'}])
+        note=self.env['set_question_grade'].call_args.args[-1]
+        self.assertTrue(note.startswith('Instructor override.'))
+        self.assertEqual(read_verdict_counts(note)['wrong_output'],1)
     def test_notes_bounded_before_write(self):
         for notes in [True,{},'é'*501]:
             with self.assertRaises(ValidationError):self.review(self.version,notes=notes)

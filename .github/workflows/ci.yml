@@ -10,8 +10,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python -m pip install -r Backend/requirements.txt
       - run: python scripts/test_install.py
       - run: python scripts/test_backend.py
+      - run: python scripts/test_rc1e_recovery.py
       - run: python -m compileall -q Backend Database scripts
   frontend:
     runs-on: ubuntu-latest

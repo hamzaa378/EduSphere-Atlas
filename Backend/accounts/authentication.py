@@ -52,7 +52,7 @@ class LMSJWTAuthentication(BaseAuthentication):
         # Missing Phase 27 session objects fail closed rather than bypassing checks.
         try:
             user_id = oracle_identity(user["user_id"])
-            if user_id is None or not session_is_active(user_id, payload.get('sid')):
+            if user_id != int(payload['sub']) or not session_is_active(user_id, payload.get('sid')):
                 raise AuthenticationFailed('Session expired or signed out.')
         except AuthenticationFailed:
             raise
@@ -67,6 +67,10 @@ class LMSJWTAuthentication(BaseAuthentication):
                 student_id = oracle_identity(get_student_id_by_user_id(user_id))
             elif user["role"] == "INSTRUCTOR":
                 instructor_id = oracle_identity(get_instructor_id_by_user_id(user_id))
+            if (user['role'] not in ('STUDENT', 'INSTRUCTOR', 'ADMIN')
+                    or (user['role'] == 'STUDENT' and student_id is None)
+                    or (user['role'] == 'INSTRUCTOR' and instructor_id is None)):
+                raise ValueError('Missing or invalid academic identity.')
         except ValueError:
             raise AuthenticationFailed("Invalid academic identity.") from None
 

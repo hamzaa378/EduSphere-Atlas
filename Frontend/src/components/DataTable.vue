@@ -60,17 +60,18 @@ const filteredRows = computed(() => {
   const key = sortKey.value
   return sortByComputedKey(list,row=>comparable(row?.[key]),sortDir.value)
 })
-const pageCount = computed(() => pageSizeValue.value > 0 ? Math.max(1, Math.ceil(filteredRows.value.length / pageSizeValue.value)) : 1)
+const effectiveSize=computed(()=>pageSizeValue.value>0?Math.min(pageSizeValue.value,200):filteredRows.value.length>200?50:0)
+const pageCount = computed(() => effectiveSize.value > 0 ? Math.max(1, Math.ceil(filteredRows.value.length / effectiveSize.value)) : 1)
 const pagedRows = computed(() => {
-  if (pageSizeValue.value <= 0) return filteredRows.value
-  const start = (page.value - 1) * pageSizeValue.value
-  return filteredRows.value.slice(start, start + pageSizeValue.value)
+  if (effectiveSize.value <= 0) return filteredRows.value
+  const start = (page.value - 1) * effectiveSize.value
+  return filteredRows.value.slice(start, start + effectiveSize.value)
 })
 const rangeLabel = computed(() => {
   if (!filteredRows.value.length) return '0 records'
-  if (pageSizeValue.value <= 0) return `${filteredRows.value.length} records`
-  const start = (page.value - 1) * pageSizeValue.value + 1
-  const end = Math.min(filteredRows.value.length, start + pageSizeValue.value - 1)
+  if (effectiveSize.value <= 0) return `${filteredRows.value.length} records`
+  const start = (page.value - 1) * effectiveSize.value + 1
+  const end = Math.min(filteredRows.value.length, start + effectiveSize.value - 1)
   return `${start}–${end} of ${filteredRows.value.length}`
 })
 
@@ -95,7 +96,7 @@ watch(() => props.rows.length, () => { if (page.value > pageCount.value) page.va
       <div class="table-tools-right">
         <span class="table-range" role="status">{{ rangeLabel }}</span>
         <select v-if="rows.length > 5" v-model.number="pageSizeValue" class="select table-page-size" aria-label="Rows per page">
-          <option :value="5">5 rows</option><option :value="10">10 rows</option><option :value="25">25 rows</option><option :value="50">50 rows</option><option :value="0">All</option>
+          <option :value="5">5 rows</option><option :value="10">10 rows</option><option :value="25">25 rows</option><option :value="50">50 rows</option><option :value="0">{{rows.length>200?'All (paged when over 200)':'All'}}</option>
         </select>
       </div>
     </div>

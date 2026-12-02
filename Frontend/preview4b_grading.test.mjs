@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import {feedbackChanges,nextCriterionId,rubricScorePreview,reusableRubric} from './src/utils/assignmentReviewBatch.js'
 import {matrixCell,matrixPage} from './src/utils/gradebookMatrix.js'
 import {readFileSync} from 'node:fs'
-const row=(id,feedback,saved_feedback='old',assignment_id=8)=>({submission_id:id,assignment_id,feedback,saved_feedback,practice_marks:9,rubric_scores:{a:2}})
-test('batch includes only changed feedback and never marks',()=>assert.deepEqual(feedbackChanges([row(1,'old'),row(2,'new'),row(3,'')],8),[{submission_id:2,feedback:'new'},{submission_id:3,feedback:''}]))
+const row=(id,feedback,saved_feedback='old',assignment_id=8)=>({submission_id:id,assignment_id,feedback,saved_feedback,practice_marks:9,rubric_scores:{a:2},review_revision:'a'.repeat(64)})
+test('batch includes only changed feedback and never marks',()=>assert.deepEqual(feedbackChanges([row(1,'old'),row(2,'new'),row(3,'')],8),[{submission_id:2,feedback:'new',review_revision:'a'.repeat(64)},{submission_id:3,feedback:'',review_revision:'a'.repeat(64)}]))
 test('batch rejects duplicate and wrong assignment IDs',()=>{assert.throws(()=>feedbackChanges([row(1,'a'),row(1,'b')],8));assert.throws(()=>feedbackChanges([row(1,'a','old',9)],8))})
 test('batch rejects oversized feedback',()=>assert.throws(()=>feedbackChanges([row(1,'x'.repeat(1001))],8)))
 test('criterion IDs do not collide after deletion',()=>assert.equal(nextCriterionId([{id:'criterion_1'},{id:'criterion_3'}]),'criterion_2'))

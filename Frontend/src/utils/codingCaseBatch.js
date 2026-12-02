@@ -13,7 +13,7 @@ export function normalizeCaseBatch(rows) {
   const cases = rows.map((row,i) => {
     const fail = message => { throw new Error(`Case ${i+1}: ${message}`) }
     if (!row || typeof row !== 'object' || Array.isArray(row) || Object.keys(row).some(k=>!allowedKeys.has(k))) fail('Unknown or invalid case fields.')
-    if (!validText(row.input,4096) || !validText(row.expected_output,8192)) fail('Input and expected output must be valid text within 4096/8192 characters.')
+    if (!validText(row.input,4096) || new TextEncoder().encode(row.input).length > 4096 || !validText(row.expected_output,8192)) fail('Input must be valid UTF-8 text within 4096 bytes; expected output must be within 8192 characters.')
     const weight = row.weight === undefined ? 1 : row.weight, hidden = row.hidden === undefined ? true : row.hidden
     if (!Number.isInteger(weight) || weight < 1 || weight > 100) fail('Weight must be an integer from 1 to 100.')
     if (typeof hidden !== 'boolean') fail('Hidden must be a boolean.')

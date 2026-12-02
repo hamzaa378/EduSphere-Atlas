@@ -649,6 +649,12 @@ class CodingCustomRunView(NoStoreQuizAPIView):
         if not attempt or attempt.get('submitted_at') or int(attempt['student_id']) != int(request.user.student_id):
             raise ValidationError('Only active quiz attempts can run code.')
         try:
+            if selected.get('assessment_mode') in ('python_function','sqlite_select'):
+                from .coding_judge import run_structured_example
+                config={'assessment_mode':selected['assessment_mode'],'languages':['python']}
+                if 'function_signature' in selected: config['function_signature']=selected['function_signature']
+                result=run_structured_example(config,language,request.data.get('code'),request.data.get('input',''),debug=request.data.get('debug') is True)
+                return Response({'success':True,'data':result})
             result = run_custom_code(language, request.data.get('code'), request.data.get('input', ''),
                                      debug=request.data.get('debug') is True,
                                      breakpoints=request.data.get('breakpoints'))

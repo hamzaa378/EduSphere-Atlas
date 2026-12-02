@@ -5,6 +5,8 @@ import { encodeProject } from '../../utils/projectBundle.js'
 import { normalizeCaseBatch, parseCaseBatch, caseBatchSummary, codingDraftSignature } from '../../utils/codingCaseBatch.js'
 import { buildAttachmentPlan } from '../../utils/quizAuthoringPlan.js'
 import StagedQuestionEditor from '../../components/StagedQuestionEditor.vue'
+import SqlFixtureBuilder from '../../components/SqlFixtureBuilder.vue'
+import {validateStructuredDraft,starterFor} from '../../utils/structuredDraft.js'
 import CodingComparisonFields from '../../components/CodingComparisonFields.vue'
 import AppShell from '../../components/AppShell.vue'
 import SectionCard from '../../components/SectionCard.vue'
@@ -267,11 +269,14 @@ async function saveTopic(){
 }
 
 const keywordForm = reactive({ keyword_order:1, keyword_text:'' })
+const codingMode=ref('console'), signatureName=ref('solve'), signatureParams=ref('x')
+const modeFields=()=>codingMode.value==='console'?{}:{assessment_mode:codingMode.value,...(codingMode.value==='python_function'?{function_signature:{name:signatureName.value.trim(),parameters:signatureParams.value.trim()?signatureParams.value.split(',').map(s=>s.trim()):[]}}:{})}
+const structuredStarter=computed(()=>{try{return starterFor(codingMode.value,modeFields().function_signature)}catch{return 'Enter a valid signature.'}})
 const codingForm = reactive({languages:['python','c','cpp'],tests:[{input:'',expected_output:'',weight:1,hidden:true}]})
 const reference = reactive({language:'python',code:'',filesText:'{}',busy:false,result:null})
 const codingSaving=ref(false),caseJson=ref(''),caseImportError=ref('')
-const draftSignature=computed(()=>codingDraftSignature(codingForm.languages,codingForm.tests))
-const savedSignature=computed(()=>detail.value?.coding_config ? codingDraftSignature(detail.value.coding_config.languages,detail.value.coding_config.tests) : null)
+const draftSignature=computed(()=>{const base=codingDraftSignature(codingForm.languages,codingForm.tests);return base?JSON.stringify([base,modeFields()]):null})
+const savedSignature=computed(()=>detail.value?.coding_config ? JSON.stringify([codingDraftSignature(detail.value.coding_config.languages,detail.value.coding_config.tests),Object.fromEntries(['assessment_mode','function_signature'].filter(k=>k in detail.value.coding_config).map(k=>[k,detail.value.coding_config[k]]))]) : null)
 const codingDirty=computed(()=>!draftSignature.value||draftSignature.value!==savedSignature.value)
 const caseValidation=computed(()=>{try{return {summary:caseBatchSummary(codingForm.tests),error:''}}catch(e){return {summary:null,error:e.message}}})
 const caseSummary=computed(()=>caseValidation.value.summary)
@@ -320,7 +325,9 @@ async function saveCoding(){
   try{
     if(!codingForm.languages.length)throw new Error('Select at least one programming language.')
     const tests=normalizeCaseBatch(codingForm.tests)
-    await api.quizzes.codingConfig(id,{languages:[...codingForm.languages],tests})
+    const config={languages:[...codingForm.languages],tests,...modeFields()}
+    if(codingMode.value!=='console')validateStructuredDraft(config)
+    await api.quizzes.codingConfig(id,config)
     if(current()){toast.success('Programming languages and grading cases saved.');await showQuestion(id)}
   }catch(e){if(current())toast.error(e.message)}finally{codingSaving.value=false}
 }
@@ -419,7 +426,7 @@ async function showQuestion(id){clearQuestionDetail();const ticket=detailGenerat
   choiceEnabled.value=['MCQ_SINGLE','MCQ_MULTI','TRUE_FALSE'].includes(detail.value.question?.question_type)&&!!detail.value.variant_config
   if(variantEnabled.value)Object.assign(variantDraft,detail.value.variant_config)
   if(choiceEnabled.value)Object.assign(choiceDraft,detail.value.variant_config)
-  reference.result=null;reference.code='';reference.filesText='{}';caseJson.value='';caseImportError.value='';attachForm.question_id=id;if(detail.value?.question?.question_type==='CODING'){const c=detail.value.coding_config;codingForm.languages=c?.languages?.slice()||['python','c','cpp'];codingForm.tests=c?.tests?.map(t=>({...t}))||[{input:'',expected_output:'',weight:1,hidden:true}];reference.language=c?.languages?.[0]||'python'}}catch(e){if(current())toast.error(e.message)}}
+  reference.result=null;reference.code='';reference.filesText='{}';caseJson.value='';caseImportError.value='';attachForm.question_id=id;if(detail.value?.question?.question_type==='CODING'){const c=detail.value.coding_config;codingMode.value=c?.assessment_mode||'console';signatureName.value=c?.function_signature?.name||'solve';signatureParams.value=c?.function_signature?.parameters?.join(', ')??'x';codingForm.languages=c?.languages?.slice()||['python','c','cpp'];codingForm.tests=c?.tests?.map(t=>({...t}))||[{input:'',expected_output:'',weight:1,hidden:true}];reference.language=c?.languages?.[0]||'python'}}catch(e){if(current())toast.error(e.message)}}
 async function createQuestion(){
   if(pending.create)return
   let payload={...createForm}
@@ -731,10 +738,11 @@ onMounted(() => {
       <SectionCard v-if="detail?.question?.question_type==='CODING'" title="Coding auto-grader" subtitle="Select languages and define input/output test cases. Hidden cases are never shown to students." style="margin-top:18px">
         <form class="form-grid" @submit.prevent="saveCoding">
           <fieldset class="field full" :disabled="codingSaving" style="border:0;padding:0;margin:0;min-width:0">
+          <div class="field full"><label>Assessment mode</label><select v-model="codingMode" class="select" @change="codingMode!=='console'&&(codingForm.languages=['python'])"><option value="console">Console input/output</option><option value="python_function">Python function (experimental)</option><option value="sqlite_select">SQLite SELECT (experimental)</option></select><p v-if="codingMode!=='console'" class="help">Requires operator activation after native acceptance. Use exact JSON input and expected results; Python is the transport language. SQL must be one read-only query against the supplied fixture.</p><template v-if="codingMode==='python_function'"><label for="rc1e-function-name">Function name</label><input id="rc1e-function-name" v-model="signatureName" class="input" maxlength="40"/><label for="rc1e-function-parameters">Positional parameter names (comma separated)</label><input id="rc1e-function-parameters" v-model="signatureParams" class="input" maxlength="327"/><small>Case input is a JSON argument array; expected output is the JSON return value.</small><pre class="output-panel">{{structuredStarter}}</pre></template><small v-if="codingMode==='sqlite_select'">Case input: {"tables":[{"name":"items","columns":["id"],"rows":[[1]]}]}; expected output: [[1]]. Use ORDER BY for deterministic results.</small></div>
           <div class="field full"><label>Allowed languages</label><div style="display:flex;gap:20px;flex-wrap:wrap">
-            <label v-for="lang in codingLanguages" :key="lang.value"><input v-model="codingForm.languages" type="checkbox" :value="lang.value" /> {{lang.label}}</label>
+            <label v-for="lang in codingLanguages" :key="lang.value"><input v-model="codingForm.languages" :disabled="codingMode!=='console'" type="checkbox" :value="lang.value" /> {{lang.label}}</label>
           </div></div>
-          <fieldset class="field full" style="border:1px solid var(--line,#ccc);border-radius:10px;padding:12px">
+          <fieldset v-if="codingMode==='console'" class="field full" style="border:1px solid var(--line,#ccc);border-radius:10px;padding:12px">
             <legend>Generate arithmetic test cases</legend>
             <div class="form-grid form-grid-3"><div class="field"><label>Operation</label><select v-model="caseGenerator.kind" class="select"><option value="sum">Sum of two integers</option><option value="product">Product of two integers</option><option value="maximum">Maximum of two integers</option></select></div><div class="field"><label>Random seed</label><input v-model.number="caseGenerator.seed" class="input" type="number" min="0" max="2147483647"/></div><div class="field"><label>Number of cases</label><input v-model.number="caseGenerator.count" class="input" type="number" min="1" max="20"/></div></div>
             <button class="btn btn-soft" type="button" @click="generateCases">Generate and preview</button>
@@ -753,10 +761,10 @@ onMounted(() => {
             <p v-if="caseSummary.repeated.length" class="help">Repeated input at case(s) {{caseSummary.repeated.join(', ')}}. Review whether weighting the same input more than once is intentional.</p>
             <p v-if="!caseSummary.publicCount" class="help">No public examples configured.</p>
           </div>
-          <div v-for="(test,index) in codingForm.tests" :key="index" class="field full" style="border:1px solid var(--line,#ccc);padding:12px;border-radius:8px">
+          <div v-for="(test,index) in codingForm.tests" :key="`${detail.question.question_id}:${index}`" class="field full" style="border:1px solid var(--line,#ccc);padding:12px;border-radius:8px">
             <strong>Test case {{index+1}}</strong><div class="form-grid form-grid-3">
-              <div class="field"><label>Standard input</label><textarea v-model="test.input" class="textarea" rows="3" /></div>
-              <div class="field"><label>Expected stdout (blank = no output)</label><textarea v-model="test.expected_output" class="textarea" rows="3" /><CodingComparisonFields :test="test"/><label>Other accepted outputs (one per line)</label><textarea class="textarea" :value="(test.accepted_outputs||[]).join('\n')" @change="test.accepted_outputs=$event.target.value.split('\n').filter(x=>x.length)" rows="2"/></div>
+              <div class="field"><label>{{codingMode==='console'?'Standard input':'JSON fixture / arguments'}}</label><textarea v-model="test.input" class="textarea" :aria-label="`Case ${index+1} input`" rows="3" /><SqlFixtureBuilder v-if="codingMode==='sqlite_select'" v-model="test.input"/></div>
+              <div class="field"><label>{{codingMode==='console'?'Expected stdout (blank = no output)':'Expected JSON result'}}</label><textarea v-model="test.expected_output" class="textarea" :aria-label="`Case ${index+1} expected result`" rows="3" /><template v-if="codingMode==='console'"><CodingComparisonFields :test="test"/><label>Other accepted outputs (one per line)</label><textarea class="textarea" :value="(test.accepted_outputs||[]).join('\n')" @change="test.accepted_outputs=$event.target.value.split('\n').filter(x=>x.length)" rows="2"/></template><button v-else type="button" class="btn btn-soft btn-sm" @click="delete test.comparison;delete test.accepted_outputs;delete test.absolute_tolerance;delete test.relative_tolerance">Use exact JSON comparison</button></div>
               <div class="field"><label>Weight</label><input v-model.number="test.weight" type="number" min="1" max="100" class="input" /><small>{{weightShare(codingForm.tests,test.weight)}}% of suggested marks</small><label><input v-model="test.hidden" type="checkbox" /> Hidden test</label></div>
             </div><button type="button" class="btn btn-soft btn-sm" :disabled="codingForm.tests.length<=1" @click="removeCodingTest(index)">Remove case</button> <button type="button" class="btn btn-soft btn-sm" :disabled="codingForm.tests.length>=20" @click="duplicateCase(index)">Duplicate</button> <button type="button" class="btn btn-soft btn-sm" :disabled="index===0" @click="moveCase(index,-1)">Move up</button> <button type="button" class="btn btn-soft btn-sm" :disabled="index===codingForm.tests.length-1" @click="moveCase(index,1)">Move down</button>
           </div>

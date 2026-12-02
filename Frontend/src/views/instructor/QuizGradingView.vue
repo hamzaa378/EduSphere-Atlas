@@ -10,6 +10,8 @@ import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import { api } from '../../services/api.js'
 import { getAuthEpoch } from '../../services/http.js'
 import { auth } from '../../stores/auth.js'
+import VerdictBreakdown from '../../components/VerdictBreakdown.vue'
+import { verdictSummary } from '../../utils/verdictSummary.js'
 import { validGradingRevision, gradingDraftSignature, gradingQueueSummary } from '../../utils/gradingRevision.js'
 import { toast } from '../../stores/toast.js'
 import { canCloseAppeal, isReasonedReview } from '../../utils/gradeAppealRules.js'
@@ -248,11 +250,11 @@ onBeforeUnmount(()=>{pageGeneration++;selectionGeneration++})
         <div class="notice notice-info">Auto: <strong>{{detail.grading.auto_marks}}</strong> / {{detail.grading.max_marks}}</div>
         <div class="notice notice-info">Status: <strong>{{detail.grading.grading_status}}</strong></div>
       </div>
-      <DataTable :rows="detail.question_grades" :columns="[{key:'question_order',label:'#'},{key:'question_type',label:'Type'},{key:'marks_awarded',label:'Auto marks'},{key:'max_marks',label:'Maximum'},{key:'grading_note',label:'Feedback'}]" />
+      <DataTable :rows="detail.question_grades" :columns="[{key:'question_order',label:'#'},{key:'question_type',label:'Type'},{key:'marks_awarded',label:'Auto marks'},{key:'max_marks',label:'Maximum'},{key:'grading_note',label:'Feedback'}]"><template #cell-grading_note="{value,row}"><span>{{row.question_type==='CODING'?verdictSummary(value).note:value}}</span></template></DataTable>
       <div v-for="q in detail.question_grades.filter(q=>['LONG_TEXT','CODING'].includes(q.question_type))" :key="q.question_id" class="card" style="margin-top:14px;padding:16px">
         <strong>Question {{q.question_order}}: {{q.question_text}}</strong>
         <div class="field" style="margin-top:10px"><label>Student's submitted answer</label><p class="notice notice-info" style="white-space:pre-wrap">{{q.response_text || '(No answer submitted)'}}</p></div>
-        <p v-if="q.question_type==='CODING'" class="help">Test-based suggested marks: {{q.marks_awarded}} / {{q.max_marks}} · {{q.grading_note}}. Review the algorithm, edge cases and legitimate alternative approaches.</p><label v-if="q.question_type==='CODING'"><input type="checkbox" v-model="manualAnswers[q.question_id].override"/> Adjust suggested marks</label>
+        <p v-if="q.question_type==='CODING'" class="help">Test-based suggested marks: {{q.marks_awarded}} / {{q.max_marks}} · {{verdictSummary(q.grading_note).note}}. Review the algorithm, edge cases and legitimate alternative approaches.</p><VerdictBreakdown v-if="q.question_type==='CODING'" :note="q.grading_note"/><label v-if="q.question_type==='CODING'"><input type="checkbox" v-model="manualAnswers[q.question_id].override"/> Adjust suggested marks</label>
         <div v-if="q.question_type==='LONG_TEXT'||manualAnswers[q.question_id].override" class="field"><label>Manual marks (max {{q.max_marks}})</label><input v-model.number="manualAnswers[q.question_id].marks_awarded" type="number" min="0" :max="q.max_marks" step="0.01" class="input" required /></div>
         <div v-if="q.question_type==='LONG_TEXT'||manualAnswers[q.question_id].override" class="field"><label>Rubric criteria / inline feedback</label><textarea v-model="manualAnswers[q.question_id].feedback" class="textarea" maxlength="1000" placeholder="State the criteria met, missing points and feedback" required /></div>
       </div>

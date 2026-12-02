@@ -11,7 +11,13 @@ from unittest.mock import Mock
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'Backend'))
 from core.exceptions import ValidationError, PermissionDeniedError, NotFoundError
-from assignments.rubrics import normalize_rubric, grade_rubric, read_rubric
+from assignments.rubrics import normalize_rubric, grade_rubric, read_rubric, points
+from assignments.review_revision import review_revision, require_review_revisions, resulting_revisions
+from core.validators import validate_positive_integer
+
+def review_row(sid):
+    return {'submission_id':sid,'assignment_id':28,'feedback':'Old'}
+def revision(sid):return review_revision(review_row(sid))
 
 
 class RubricRules(unittest.TestCase):
@@ -78,14 +84,16 @@ class WorkflowRules(unittest.TestCase):
                 'read_rubric':read_rubric,'grade_rubric':grade_rubric,'json':json,
                 'ValidationError':ValidationError,'NotFoundError':NotFoundError,
                 'PermissionDeniedError':PermissionDeniedError,
-                'get_assignment_submissions':Mock(return_value=[]),
+                'get_assignment_submissions':Mock(side_effect=lambda aid,ids=None:[review_row(sid) for sid in ids or []]),
+                'review_revision':review_revision,'require_review_revisions':require_review_revisions,'resulting_revisions':resulting_revisions,
+                'validate_positive_integer':validate_positive_integer,'normalize_rubric':normalize_rubric,'points':points,
                 'record_submission_feedback':Mock(return_value=1),
                 'csv':__import__('csv'),'io':io,'_safe_csv_cell':lambda x:'\''+str(x) if str(x).startswith('=') else str(x),
                 'AssignmentWorkflow':type('Dummy',(),{})}
 
     def test_rubric_grade_updates_only_practice_rows(self):
         env=self.base(); fn=workflow('grade',env)
-        result=fn(28,23,9,{'logic':8},'Good')
+        result=fn(28,23,9,{'logic':8},'Good',revision(23))
         self.assertEqual(result['rubric_total'],8)
         self.assertIs(result['official_marks_updated'],False)
         statement,args=env['execute'].call_args.args
@@ -94,8 +102,8 @@ class WorkflowRules(unittest.TestCase):
         self.assertEqual(args[3],8)
 
     def test_graded_rubric_never_updates_official_marks(self):
-        env=self.base();env['_owned'].return_value={'offering_id':3,'component_id':8}
-        fn=workflow('grade',env);fn(28,23,9,{'logic':5},'Review')
+        env=self.base();env['_owned'].return_value={'offering_id':3,'component_id':8,'official_max_marks':10}
+        fn=workflow('grade',env);fn(28,23,9,{'logic':5},'Review',revision(23))
         sql=env['execute'].call_args.args[0]
         self.assertNotIn('PRACTICE_MARKS',sql)
         self.assertNotIn('STUDENT_MARK',sql)
@@ -109,9 +117,9 @@ class WorkflowRules(unittest.TestCase):
     def test_atomic_bulk_validates_every_row(self):
         env=self.base();env['fetch_one'].side_effect=[{'assignment_id':28},{'rubric_config':None}]
         fn=workflow('bulk_feedback',env)
-        out=fn(28,9,[{'submission_id':5,'feedback':'Fine','practice_marks':9},
-                     {'submission_id':6,'feedback':'Review','practice_marks':8}])
-        self.assertEqual(out,{'updated':2,'official_marks_updated':False})
+        out=fn(28,9,[{'submission_id':5,'feedback':'Fine','practice_marks':9,'review_revision':revision(5)},
+                     {'submission_id':6,'feedback':'Review','practice_marks':8,'review_revision':revision(6)}])
+        self.assertEqual(out,{'updated':2,'official_marks_updated':False,'review_revisions':{'5':revision(5),'6':revision(6)}})
         self.assertEqual(env['record_submission_feedback'].call_count,2)
         env=self.base();fn=workflow('bulk_feedback',env)
         with self.assertRaises(ValidationError):fn(28,9,[{'submission_id':5,'feedback':'One'}, {'submission_id':5,'feedback':'Two'}])
@@ -129,7 +137,7 @@ class WorkflowRules(unittest.TestCase):
         env['record_submission_feedback'].assert_not_called()
 
     def test_instructor_csv_protects_formulas(self):
-        env=self.base();env['get_assignment_submissions'].return_value=[{
+        env=self.base();env['get_assignment_submissions'].side_effect=None;env['get_assignment_submissions'].return_value=[{
             'submission_id':26,'student_id':7,'submission_version':1,
             'submitted_at':'2026-11-03','practice_marks':5,
             'feedback':'=HYPERLINK("https://example.com")','rubric_total':None}]
@@ -152,10 +160,10 @@ class WorkflowRules(unittest.TestCase):
     def test_csv_import_accepts_round_trip_export_columns_and_rejects_bad_rows(self):
         env=self.base();env['AssignmentWorkflow']=type('Dummy',(),{'bulk_feedback':Mock(return_value={'updated':1})})
         fn=workflow('import_csv',env)
-        csv_text='submission_id,student_id,submission_version,submitted_at,practice_marks,feedback,rubric_total\n26,7,1,2026-11-03,7.5,Well done,\n'
+        csv_text='submission_id,student_id,submission_version,submitted_at,practice_marks,feedback,rubric_total,review_revision\n26,7,1,2026-11-03,7.5,Well done,,'+revision(26)+'\n'
         self.assertEqual(fn(28,9,csv_text),{'updated':1})
         passed=env['AssignmentWorkflow'].bulk_feedback.call_args.args[2]
-        self.assertEqual(passed,[{'submission_id':'26','feedback':'Well done','practice_marks':'7.5'}])
+        self.assertEqual(passed,[{'submission_id':'26','feedback':'Well done','practice_marks':'7.5','review_revision':revision(26)}])
         with self.assertRaises(ValidationError):fn(28,9,'submission_id,feedback,answer_key\n1,x,secret')
         with self.assertRaises(ValidationError):fn(28,9,'submission_id,feedback\n1,x,unexpected')
 
@@ -173,7 +181,7 @@ class WorkflowRules(unittest.TestCase):
         env['oracle_transaction']=transaction
         env['record_submission_feedback'].side_effect=[1,0]
         fn=workflow('bulk_feedback',env)
-        with self.assertRaises(ValidationError):fn(28,9,[{'submission_id':1,'feedback':'first'},{'submission_id':2,'feedback':'second'}])
+        with self.assertRaises(ValidationError):fn(28,9,[{'submission_id':1,'feedback':'first','review_revision':revision(1)},{'submission_id':2,'feedback':'second','review_revision':revision(2)}])
         self.assertEqual(history,['ROLLBACK'])
 
     def test_student_cannot_see_other_course_rubric(self):

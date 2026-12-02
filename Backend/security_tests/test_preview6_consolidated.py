@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock
 from core.validators import validate_positive_integer
+from assignments.review_revision import review_revision, require_review_revisions, resulting_revisions
 from core.exceptions import ValidationError, NotFoundError, PermissionDeniedError
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,6 +35,7 @@ class FeedbackTests(unittest.TestCase):
                 self.events.append('rollback'); raise
             else:
                 self.events.append('commit')
+        self.snapshot={'submission_id':2,'assignment_id':1,'feedback':'Old'}
         self.assignment = {'offering_id':3,'component_id':None,'practice_max_marks':10,'has_rubric':'N'}
         self.env = dict(validate_positive_integer=validate_positive_integer, ValidationError=ValidationError,
             NotFoundError=NotFoundError, PermissionDeniedError=PermissionDeniedError,
@@ -41,6 +43,8 @@ class FeedbackTests(unittest.TestCase):
             lock_assignment_for_submission=Mock(side_effect=lambda *_: self.events.append('lock') or {'assignment_id':1}),
             get_assignment=Mock(side_effect=lambda *_: self.events.append('read') or self.assignment),
             instructor_owns_offering=Mock(side_effect=lambda *_: self.events.append('authorize') or True),
+            get_assignment_submissions=Mock(return_value=[self.snapshot]),
+            require_review_revisions=require_review_revisions,resulting_revisions=resulting_revisions,
             record_submission_feedback=Mock(side_effect=lambda *a,**kw: self.events.append('write') or 1))
         source = ROOT/'assignments/services.py'
         tree=ast.parse(source.read_text())
@@ -49,7 +53,7 @@ class FeedbackTests(unittest.TestCase):
         fn.decorator_list=[]
         exec(compile(ast.Module(body=[fn],type_ignores=[]),str(source),'exec'),self.env)
     def run_feedback(self, marks=8, set_marks=True):
-        return self.env['give_feedback'](9,1,2,'Good',marks,set_marks)
+        return self.env['give_feedback'](9,1,2,'Good',marks,set_marks,review_revision(self.snapshot))
     def test_lock_before_read_and_write(self):
         self.run_feedback()
         self.assertEqual(self.events,['read','authorize','begin','lock','read','authorize','write','commit'])

@@ -8,12 +8,14 @@ import StatusBadge from '../../components/StatusBadge.vue'
 import LoadingState from '../../components/LoadingState.vue'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import ErrorState from '../../components/ErrorState.vue'
+import {getAuthEpoch} from '../../services/http.js'
 import { api } from '../../services/api.js'
 import { toast } from '../../stores/toast.js'
 import { errorPresentation, isQuizAttemptRequired } from '../../utils/errors.js'
 import { displayLabel } from '../../utils/format.js'
 import { createQuestionClipboardGuard } from '../../utils/quizClipboard.js'
 import { encodeProject, decodeProject } from '../../utils/projectBundle.js'
+import SqlFixtureBuilder from '../../components/SqlFixtureBuilder.vue'
 import StudioProjectEditor from '../../components/StudioProjectEditor.vue'
 import { useWorkspaceFullscreen } from '../../utils/workspaceFullscreen.js'
 import {parseCompilerDiagnostics,outputsMatch} from '../../utils/compilerDiagnostics.js'
@@ -129,29 +131,34 @@ function onQuizVisibilityChange() {
 const flagKey=computed(()=>attemptId.value?`edusphere:flags:${attemptId.value}`:'')
 function isFlagged(id){return flagged.value.includes(String(id))}
 function toggleFlag(id){const k=String(id);flagged.value=isFlagged(k)?flagged.value.filter(x=>x!==k):[...flagged.value,k];try{sessionStorage.setItem(flagKey.value,JSON.stringify(flagged.value))}catch{}}
+let executionContext=0
+function currentRun(q){const generation=executionContext,epoch=getAuthEpoch(),id=quizId.value,attempt=attemptId.value,snapshot=JSON.stringify([answers[q.question_id],customInputs[q.question_id]]);return ()=>generation===executionContext&&epoch===getAuthEpoch()&&id===quizId.value&&attempt===attemptId.value&&snapshot===JSON.stringify([answers[q.question_id],customInputs[q.question_id]])&&!submitted.value}
+function removeStructuredHelpers(q){if(window.confirm('Remove helper files from this local answer?'))answers[q.question_id].files_text='{}'}
 async function runCoding(q){
   if(running[q.question_id]) return
   const answer=answers[q.question_id]
+  const current=currentRun(q)
   running[q.question_id]=true
   runResults[q.question_id]=null;debugTraces[q.question_id]=null
   try {
-    runResults[q.question_id]=await api.quizzes.runCoding(quizId.value,q.question_id,{
-      language:answer.language,code:encodeProject(answer.language,answer.code,answer.files_text||'{}'),input:customInputs[q.question_id]||''})
-  } catch(e) { runResults[q.question_id]={status:'error',stdout:e.message} }
+    const response=await api.quizzes.runCoding(quizId.value,q.question_id,{
+      language:answer.language,code:encodeProject(answer.language,answer.code,answer.files_text||'{}'),input:customInputs[q.question_id]||''});if(current())runResults[q.question_id]=response
+  } catch(e) { if(current())runResults[q.question_id]={status:'error',stdout:e.message} }
   finally { running[q.question_id]=false }
 }
 
 async function debugCoding(q,breakpoints){
   if(q.question_type!=='CODING'||debugRunning[q.question_id])return
   const answer=answers[q.question_id]
-  if(answer?.language!=='python')return
+  if(answer?.language!=='python'||q.assessment_mode&&q.assessment_mode!=='console')return
+  const current=currentRun(q)
   debugRunning[q.question_id]=true;debugTraces[q.question_id]=null
   try{
     const result=await api.quizzes.runCoding(quizId.value,q.question_id,{
       language:answer.language,code:encodeProject(answer.language,answer.code,answer.files_text||'{}'),
       input:customInputs[q.question_id]||'',debug:true,breakpoints})
-    debugTraces[q.question_id]=result;runResults[q.question_id]=result
-  }catch(error){runResults[q.question_id]={status:'unavailable',stderr:error.message,stdout:''}}
+    if(current()){debugTraces[q.question_id]=result;runResults[q.question_id]=result}
+  }catch(error){if(current())runResults[q.question_id]={status:'unavailable',stderr:error.message,stdout:''}}
   finally{debugRunning[q.question_id]=false}
 }
 
@@ -348,6 +355,7 @@ onMounted(() => {
   void initialize()
 })
 onUnmounted(() => {
+  executionContext++
   document.removeEventListener('visibilitychange', onQuizVisibilityChange)
   clearInterval(timer)
   clearInterval(integrityTimer)
@@ -430,18 +438,18 @@ Expected output:
                     <details v-if="example.accepted_outputs?.length"><summary>Other accepted outputs</summary><pre v-for="(output,i) in example.accepted_outputs" :key="i">{{output||'(empty)'}}</pre></details><small v-if="example.comparison">{{comparisonLabels[example.comparison]}}<template v-if="example.comparison==='numeric'"> · absolute {{example.absolute_tolerance??0.000001}}, relative {{example.relative_tolerance??0.000001}}</template></small>
                   </div>
                 </div>
-                <div class="field"><label>Programming language</label>
+                <div v-if="q.assessment_mode==='python_function'" class="field full notice">Implement {{q.function_signature?.name}}({{q.function_signature?.parameters?.join(', ')}}). Return a JSON-compatible value. Use one source file.</div><div v-if="q.assessment_mode==='sqlite_select'" class="field full notice">Submit one SQLite SELECT query. Python is the execution carrier; use one source file. Custom input is a declarative JSON table fixture.</div><div class="field"><label>Programming language</label>
                   <select v-model="answers[q.question_id].language" class="select">
                     <option v-for="lang in (q.coding_languages||[])" :key="lang" :value="lang">{{ availableLanguageLabels[lang]||lang }}</option>
                   </select></div>
-                <div class="field full"><div class="quiz-coding-heading"><label>Source code (reads stdin, prints stdout)</label><button type="button" class="btn btn-soft btn-sm" :aria-pressed="codeTall(q.question_id)" @click="toggleCodeHeight(q.question_id)">{{codeTall(q.question_id)?'Standard editor height':'Taller code editor'}}</button></div>
-                  <StudioProjectEditor :fullscreen-status="`Quiz timer: ${timeLabel} remaining · answers autosave separately`" :diagnostics="diagnosticsFor(q.question_id)" v-model="answers[q.question_id].code" v-model:files-text="answers[q.question_id].files_text"
+                <div class="field full"><div class="quiz-coding-heading"><label>{{q.assessment_mode==='sqlite_select'?'SQLite SELECT query':q.assessment_mode==='python_function'?'Python function source':'Source code (reads stdin, prints stdout)'}}</label><button type="button" class="btn btn-soft btn-sm" :aria-pressed="codeTall(q.question_id)" @click="toggleCodeHeight(q.question_id)">{{codeTall(q.question_id)?'Standard editor height':'Taller code editor'}}</button></div>
+                  <template v-if="q.assessment_mode==='sqlite_select'||q.assessment_mode==='python_function'"><textarea v-model="answers[q.question_id].code" class="textarea code-box" :aria-label="q.assessment_mode==='sqlite_select'?'SQLite SELECT query':'Python function source'" :rows="codeTall(q.question_id)?20:10" maxlength="12000" spellcheck="false" :disabled="submitting||submitted"/><p v-if="answers[q.question_id].files_text!=='{}'" role="alert">Structured assessments cannot include helper files. <button type="button" class="btn btn-soft btn-sm" :disabled="submitting||submitted" @click="removeStructuredHelpers(q)">Remove helper files</button></p><button type="button" class="btn btn-secondary" :disabled="submitting||submitted||!!running[q.question_id]" @click="runCoding(q)">Run custom example</button></template><StudioProjectEditor v-else :fullscreen-status="`Quiz timer: ${timeLabel} remaining · answers autosave separately`" :diagnostics="diagnosticsFor(q.question_id)" v-model="answers[q.question_id].code" v-model:files-text="answers[q.question_id].files_text"
                     :language="answers[q.question_id].language" :trace="debugTraces[q.question_id]"
                     :busy="!!running[q.question_id]" :debug-busy="!!debugRunning[q.question_id]"
                     :disabled="submitting||submitted" @run="runCoding(q)" @debug="bp=>debugCoding(q,bp)"/>
                   <span class="help">Code is graded inside the isolated judge after submission. This editor never loads hidden test cases.</span>
-                  <div class="field" style="margin-top:12px"><label>Custom input (stdin)</label>
-                    <textarea v-model="customInputs[q.question_id]" class="textarea" rows="4" maxlength="4096" placeholder="Enter input for your test run"></textarea>
+                  <div class="field" style="margin-top:12px"><label>{{q.assessment_mode==='sqlite_select'?'Custom table fixture (JSON)':q.assessment_mode==='python_function'?'Custom positional arguments (JSON)':'Custom input (stdin)'}}</label>
+                    <textarea v-model="customInputs[q.question_id]" class="textarea" rows="4" maxlength="4096" placeholder="Enter input for your test run"></textarea><SqlFixtureBuilder v-if="q.assessment_mode==='sqlite_select'" v-model="customInputs[q.question_id]"/>
                   </div>
                   
                   <div v-if="runResults[q.question_id]" class="notice notice-info" style="white-space:pre-wrap;margin-top:10px"><strong>Status: {{runResults[q.question_id].status}}</strong>

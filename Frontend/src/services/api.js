@@ -151,7 +151,7 @@ export const api = {
     download: (assignmentId, submissionId) => requestBlob(`/assignments/${encodeURIComponent(assignmentId)}/submissions/${encodeURIComponent(submissionId)}/content/`),
     submissions: (assignmentId) => request(`/assignments/${assignmentId}/submissions/`).then(unwrap),
     review: (assignmentId) => request(`/assignments/${assignmentId}/review/`).then(unwrap),
-    feedback: (assignmentId, submissionId, feedback, practiceMarks, isPractice=false) => request(`/assignments/${assignmentId}/submissions/${submissionId}/feedback/`, {method:'PATCH',body:j(isPractice?{feedback,practice_marks:practiceMarks}:{feedback})}).then(unwrap),
+    feedback: (assignmentId, submissionId, feedback, practiceMarks, isPractice=false,expectedRevision) => request(`/assignments/${assignmentId}/submissions/${submissionId}/feedback/`, {method:'PATCH',body:j(isPractice?{feedback,practice_marks:practiceMarks,expected_revision:expectedRevision}:{feedback,expected_revision:expectedRevision})}).then(unwrap),
   },
   attendance: {
     review: (offeringId) => request(`/attendance/review/${offeringId}/`).then(unwrap),

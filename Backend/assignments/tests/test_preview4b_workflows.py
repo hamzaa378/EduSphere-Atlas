@@ -15,8 +15,8 @@ class Preview4B(unittest.TestCase):
 
     def test_bom_is_supported(self):
         fn,env=self.csv('')
-        fn(1,2,'\ufeffsubmission_id,feedback\n1,Good\n')
-        self.assertEqual(env['AssignmentWorkflow'].bulk_feedback.call_args.args[2],[{'submission_id':'1','feedback':'Good'}])
+        fn(1,2,'\ufeffsubmission_id,feedback,review_revision\n1,Good,'+legacy.revision(1)+'\n')
+        self.assertEqual(env['AssignmentWorkflow'].bulk_feedback.call_args.args[2],[{'submission_id':'1','feedback':'Good','review_revision':legacy.revision(1)}])
 
     def test_short_csv_row_rejected_even_optional_column(self):
         fn,env=self.csv('')
@@ -35,12 +35,12 @@ class Preview4B(unittest.TestCase):
 
     def test_valid_blank_optional_csv_field_preserves_marks(self):
         fn,env=self.csv('')
-        fn(1,2,'submission_id,feedback,practice_marks\n1,Good,\n')
-        self.assertEqual(env['AssignmentWorkflow'].bulk_feedback.call_args.args[2],[{'submission_id':'1','feedback':'Good'}])
+        fn(1,2,'submission_id,feedback,practice_marks,review_revision\n1,Good,,'+legacy.revision(1)+'\n')
+        self.assertEqual(env['AssignmentWorkflow'].bulk_feedback.call_args.args[2],[{'submission_id':'1','feedback':'Good','review_revision':legacy.revision(1)}])
 
     def test_feedback_only_does_not_set_points_on_rubric(self):
         env=legacy.WorkflowRules().base();fn=workflow('bulk_feedback',env)
-        self.assertEqual(fn(28,9,[{'submission_id':5,'feedback':'New'}]),{'updated':1,'official_marks_updated':False})
+        self.assertEqual(fn(28,9,[{'submission_id':5,'feedback':'New','review_revision':legacy.revision(5)}]),{'updated':1,'official_marks_updated':False,'review_revisions':{'5':legacy.revision(5)}})
         env['record_submission_feedback'].assert_called_once_with(28,5,'New',None,False)
 
     def test_serialized_rubric_storage_limit(self):

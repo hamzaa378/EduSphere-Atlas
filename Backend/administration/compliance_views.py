@@ -24,4 +24,4 @@ class StudentApprovalView(APIView):
     permission_classes=[IsAuthenticated,IsAdmin]
     def post(self,request,student_id):
         from accounts.registration import activate_student
-        return Response({'success':True,'data':activate_student(student_id,request.user.user_id)})
+        return Response({'success':True,'data':activate_student(student_id,request.user.user_id,request.user.role)})

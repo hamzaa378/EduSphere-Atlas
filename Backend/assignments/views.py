@@ -25,6 +25,8 @@ from accounts.permissions import (
 
 
 from .services import AssignmentService
+from core.exceptions import ValidationError
+from collections.abc import Mapping
 from core.judge_throttle import PrincipalJudgeThrottle, PrincipalPreflightThrottle
 
 
@@ -197,14 +199,16 @@ class InstructorSubmissionListView(APIView):
             assignment_id, request.user.instructor_id
         )
 
-        return Response(
-            result
-        )
+        response = Response(result)
+        response['Cache-Control'] = 'private, no-store'
+        return response
 
 class AssignmentSubmissionFeedbackView(APIView):
     permission_classes = [IsInstructor]
 
     def patch(self, request, assignment_id, submission_id):
+        if not isinstance(request.data, Mapping):
+            raise ValidationError('Expected an object request body.')
         result = AssignmentService.give_feedback(
             instructor_id=request.user.instructor_id,
             assignment_id=assignment_id,
@@ -212,6 +216,7 @@ class AssignmentSubmissionFeedbackView(APIView):
             feedback=request.data.get('feedback'),
             practice_marks=request.data.get('practice_marks'),
             set_practice_marks='practice_marks' in request.data,
+            expected_revision=request.data.get('expected_revision'),
         )
         return Response(result)
 
@@ -359,9 +364,12 @@ class AssignmentRubricGradeView(APIView):
     permission_classes = [IsInstructor]
 
     def patch(self, request, assignment_id, submission_id):
+        if not isinstance(request.data, Mapping):
+            raise ValidationError('Expected an object request body.')
         return Response(AssignmentWorkflow.grade(
             assignment_id, submission_id, request.user.instructor_id,
-            request.data.get('scores'), request.data.get('feedback', '')))
+            request.data.get('scores'), request.data.get('feedback', ''),
+            request.data.get('expected_revision')))
 
 
 class AssignmentBulkFeedbackView(APIView):
@@ -369,6 +377,8 @@ class AssignmentBulkFeedbackView(APIView):
     permission_classes = [IsInstructor]
 
     def post(self, request, assignment_id):
+        if not isinstance(request.data, Mapping):
+            raise ValidationError('Expected an object request body.')
         return Response(AssignmentWorkflow.bulk_feedback(
             assignment_id, request.user.instructor_id, request.data.get('rows')))
 
@@ -391,6 +401,8 @@ class AssignmentImportCSVView(APIView):
     permission_classes = [IsInstructor]
 
     def post(self, request, assignment_id):
+        if not isinstance(request.data, Mapping):
+            raise ValidationError('Expected an object request body.')
         return Response(AssignmentWorkflow.import_csv(
             assignment_id, request.user.instructor_id, request.data.get('csv_text')))
 

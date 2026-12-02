@@ -9,8 +9,11 @@ from pathlib import Path
 import shutil
 import subprocess
 import uuid
+import time
 from quiz.project_bundle import unpack
-from quiz.judge.comparison import validate_comparison
+from quiz.structured_assessment import normalize_structured, prepare_answer
+from quiz.verdict_summary import attach_verdict_counts
+from quiz.judge.comparison import validate_comparison, advanced_matches
 from decimal import Decimal, ROUND_HALF_UP
 
 # Central trusted language catalog. Student payloads never supply commands or packages.
@@ -41,6 +44,144 @@ class JudgeUnavailable(RuntimeError):
     pass
 
 
+def _utf8_size(value):
+    try:
+        return len(value.encode('utf-8'))
+    except UnicodeError as exc:
+        raise CodingConfigurationError('Text must contain valid UTF-8 characters.') from exc
+
+
+def _strict_json(raw):
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError('Duplicate JSON field')
+            result[key] = value
+        return result
+    def nonfinite(_value):
+        raise ValueError('Nonfinite JSON constant')
+    return json.loads(raw, object_pairs_hook=pairs, parse_constant=nonfinite)
+
+
+def _docker_command(image, ds, name):
+    # All profiles share the same restrictions; no client-provided argv or mounts.
+    memory = '2048m' if ds else '1024m'
+    return ['docker', 'run', '--pull=never', '--rm', '--init', '-i', '--name', name,
+            '--network=none', '--read-only', '--cpus=1', '--memory='+memory,
+            '--memory-swap='+memory, '--pids-limit=64', '--cap-drop=ALL',
+            '--security-opt=no-new-privileges', '--user=10001:10001',
+            '--tmpfs=/tmp:rw,exec,nosuid,nodev,size=256m', '--ulimit=nofile=64:64', image]
+
+
+def _cleanup_container(name):
+    try:
+        subprocess.run(['docker', 'rm', '-f', name], capture_output=True, timeout=6, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _run_sandbox_unlimited(image, ds, payload, timeout, *, max_response):
+    name = 'edusphere-judge-' + uuid.uuid4().hex
+    try:
+        # Windows default console encodings must never corrupt Unicode test inputs.
+        proc = subprocess.run(_docker_command(image, ds, name),
+                              input=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
+                              encoding='utf-8', errors='strict', capture_output=True,
+                              timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as exc:
+        _cleanup_container(name)
+        raise JudgeUnavailable('Coding judge exceeded its total timeout.') from exc
+    except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
+        _cleanup_container(name)
+        raise JudgeUnavailable('Coding judge could not be launched or decoded.') from exc
+    if proc.returncode:
+        raise JudgeUnavailable('Coding judge failed or exhausted resources.')
+    try:
+        if not isinstance(proc.stdout, str) or len(proc.stdout) > max_response:
+            raise ValueError('Oversized judge response')
+        report = _strict_json(proc.stdout)
+        if not isinstance(report, dict):
+            raise ValueError('Expected JSON object')
+        return report
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise JudgeUnavailable('Coding judge returned an invalid result.') from exc
+
+
+def _run_sandbox(image, ds, payload, timeout, *, max_response):
+    from core.judge_capacity import sandbox_slot, CapacityUnavailable
+    try:
+        with sandbox_slot(timeout):
+            return _run_sandbox_unlimited(image, ds, payload, timeout, max_response=max_response)
+    except CapacityUnavailable as exc:
+        raise JudgeUnavailable(str(exc)) from exc
+
+
+def _matches_output(actual, case):
+    # Match the existing protocol-3 worker semantics without importing its
+    # Linux-only execution machinery. Expected outputs remain on the host.
+    candidates = [case['expected_output'], *case.get('accepted_outputs', [])]
+    mode = case.get('comparison', 'exact')
+    if mode == 'tokens':
+        return any(actual.split() == expected.split() for expected in candidates)
+    if mode in ('numeric', 'unordered_tokens'):
+        return any(advanced_matches(actual, expected, case) for expected in candidates)
+    def normalize(value):
+        return value.replace('\r\n', '\n').rstrip('\n')
+    return any(normalize(actual) == normalize(expected) for expected in candidates)
+
+
+def _isolated_grade(image, ds, answer, tests):
+    """One fresh sandbox per case. Never transmit expected outputs or weights.
+
+    Fail closed on transport or infrastructure errors, with no legacy fallback.
+    A shared wall-clock dispatch budget avoids N times the normal judge timeout.
+    """
+    deadline = time.monotonic() + (240 if ds else 90)
+    outcomes = []
+    for case in tests:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise JudgeUnavailable('Isolated grading exceeded its total timeout.')
+        report = _run_sandbox(image, ds, {'mode': 'custom', 'language': answer['language'],
+                                        'code': answer['code'], 'input': case['input']},
+                              remaining, max_response=1200000)
+        status, output, exit_code = report.get('status'), report.get('stdout'), report.get('exit_code')
+        stderr = report.get('stderr')
+        if (status not in ('success', 'compile_error', 'runtime_error', 'time_limit', 'output_limit')
+            or not isinstance(output, str) or len(output) > 32768
+            or not isinstance(stderr, str) or len(stderr) > 4096
+            or type(exit_code) is not int
+            or (status == 'success' and exit_code != 0)
+            or (status in ('runtime_error', 'compile_error') and exit_code == 0)
+            or (status == 'compile_error' and output != '')):
+            raise JudgeUnavailable('Invalid isolated judge response.')
+        if status == 'compile_error':
+            # A later, inconsistent compilation failure cannot erase valid work.
+            if outcomes:
+                raise JudgeUnavailable('Compilation result changed during isolated grading.')
+            outcomes = ['compile_error'] * len(tests)
+            break
+        outcomes.append(('pass' if _matches_output(output, case) else 'wrong_output')
+                        if status == 'success' else status)
+    return {'status': 'compile_error' if all(x == 'compile_error' for x in outcomes) else 'graded',
+            'comparison_protocol': 3, 'outcomes': outcomes,
+            'passed_weight': sum(t['weight'] for t, x in zip(tests, outcomes) if x == 'pass'),
+            'total_weight': sum(t['weight'] for t in tests),
+            'passed': outcomes.count('pass'), 'total': len(tests)}
+
+
+def _possible_weight(weights, count, target):
+    # Legacy aggregate-only reports must correspond to some actual subset.
+    # <=20 tests, <=2000 total weight; bitsets bound the work.
+    reachable = [0] * (count + 1)
+    reachable[0] = 1
+    for weight in weights:
+        for n in range(count, 0, -1):
+            reachable[n] |= reachable[n-1] << weight
+    return bool((reachable[count] >> target) & 1)
+
+
 def validate_config(value):
     if not isinstance(value, dict):
         raise CodingConfigurationError("Coding configuration must be an object.")
@@ -57,9 +198,9 @@ def validate_config(value):
         if not isinstance(case, dict):
             raise CodingConfigurationError(f"Test {index} must be an object.")
         inp, expected = case.get("input"), case.get("expected_output")
-        if not isinstance(inp, str) or len(inp) > MAX_INPUT_CHARS:
-            raise CodingConfigurationError(f"Test {index}: input must be text up to 4096 characters.")
-        if not isinstance(expected, str) or len(expected) > MAX_OUTPUT_CHARS:
+        if not isinstance(inp, str) or _utf8_size(inp) > MAX_INPUT_CHARS:
+            raise CodingConfigurationError(f"Test {index}: input must be UTF-8 text up to 4096 bytes.")
+        if not isinstance(expected, str) or len(expected) > MAX_OUTPUT_CHARS or _utf8_size(expected) > 32768:
             raise CodingConfigurationError(f"Test {index}: output must be text up to 8192 characters.")
         weight = case.get("weight", 1)
         if type(weight) is not int or not (1 <= weight <= 100):
@@ -68,7 +209,7 @@ def validate_config(value):
             raise CodingConfigurationError(f"Test {index}: hidden must be boolean.")
         alternatives = case.get('accepted_outputs', [])
         if (not isinstance(alternatives,list) or len(alternatives)>8 or
-                any(not isinstance(x,str) or len(x)>MAX_OUTPUT_CHARS for x in alternatives)):
+                any(not isinstance(x,str) or (len(x)>MAX_OUTPUT_CHARS or _utf8_size(x)>32768) for x in alternatives)):
             raise CodingConfigurationError(f'Test {index}: provide at most eight alternative outputs.')
         try:
             comparison = validate_comparison(case)
@@ -79,6 +220,10 @@ def validate_config(value):
         row.update(comparison)
         cleaned.append(row)
     normalized = {"languages": [x for x in LANGUAGES if x in allowed], "tests": cleaned}
+    try:
+        normalized = normalize_structured(value, normalized)
+    except ValueError as exc:
+        raise CodingConfigurationError(str(exc)) from exc
     encoded = json.dumps(normalized, ensure_ascii=False, separators=(",", ":"))
     try:
         encoded_size = len(encoded.encode("utf-8"))
@@ -123,6 +268,10 @@ def evaluate_code(raw_config, raw_answer, max_marks, *, instructor_diagnostics=N
     if instructor_diagnostics is not None:
         instructor_diagnostics.clear()
     config = parse_config(raw_config)
+    if config.get('assessment_mode','console') != 'console':
+        from django.conf import settings as assessment_settings
+        if not getattr(assessment_settings,'QUIZ_JUDGE_STRUCTURED_ASSESSMENTS',False):
+            raise JudgeUnavailable('Structured assessment mode requires native acceptance and operator activation.')
     try:
         answer = json.loads(raw_answer or "null")
     except (TypeError, ValueError):
@@ -137,9 +286,12 @@ def evaluate_code(raw_config, raw_answer, max_marks, *, instructor_diagnostics=N
     try:
         from django.conf import settings
         enabled = bool(getattr(settings, "QUIZ_JUDGE_ENABLED", False))
+        isolated = bool(getattr(settings, "QUIZ_JUDGE_ISOLATED_CASES", False))
+        structured_enabled = bool(getattr(settings, "QUIZ_JUDGE_STRUCTURED_ASSESSMENTS", False))
         image, ds = _select_judge_image(answer['language'], settings)
     except ImportError:
-        enabled, image, ds = False, "edusphere-quiz-judge:phase7", False
+        structured_enabled = False
+        enabled, image, ds, isolated = False, "edusphere-quiz-judge:phase7", False, False
     if not enabled or not shutil.which("docker"):
         raise JudgeUnavailable("Coding judge is not enabled or Docker is unavailable.")
     if not isinstance(image, str) or not image or image.startswith("-") or any(c.isspace() for c in image):
@@ -150,37 +302,28 @@ def evaluate_code(raw_config, raw_answer, max_marks, *, instructor_diagnostics=N
         raise CodingConfigurationError("Invalid maximum marks for coding question.") from exc
     if not max_marks.is_finite() or max_marks < 0 or max_marks > Decimal('999999.99'):
         raise CodingConfigurationError("Invalid maximum marks for coding question.")
-    payload = json.dumps({"language": answer["language"], "code": answer["code"],
-                          "tests": config["tests"]}, ensure_ascii=False)
-    name = "edusphere-judge-" + uuid.uuid4().hex
-    argv = ["docker", "run", "--pull=never", "--rm", "--init", "-i", "--name", name,
-            "--network=none", "--read-only", "--cpus=1", "--memory=2048m" if ds else "--memory=1024m",
-            "--memory-swap=2048m" if ds else "--memory-swap=1024m", "--pids-limit=64", "--cap-drop=ALL",
-            "--security-opt=no-new-privileges", "--user=10001:10001",
-            "--tmpfs=/tmp:rw,exec,nosuid,nodev,size=256m", "--ulimit=nofile=64:64",
-            image]
-    try:
-        proc = subprocess.run(argv, input=payload, text=True, capture_output=True,
-                              timeout=240 if ds else 90, check=False)
-    except subprocess.TimeoutExpired as exc:
-        # Killing the Docker CLI alone may leave a sandbox container running.
+    structured = config.get('assessment_mode', 'console') != 'console'
+    if structured:
+        if not structured_enabled:
+            raise JudgeUnavailable('Structured assessment mode requires native acceptance and operator activation.')
+        image, ds = select_scratch_runtime('python', settings, 'standard')
         try:
-            subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=6, check=False)
-        except (OSError, subprocess.SubprocessError):
-            pass
-        raise JudgeUnavailable("Coding judge exceeded its total timeout.") from exc
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise JudgeUnavailable("Coding judge could not be launched.") from exc
-    if proc.returncode != 0:
-        raise JudgeUnavailable("Coding judge failed or exhausted resources.")
+            answer = prepare_answer(config, answer)
+        except ValueError:
+            return Decimal('0'), False, 'Invalid structured submission or function signature.'
+    if isolated or structured:
+        report = _isolated_grade(image, ds, answer, config['tests'])
+    else:
+        report = _run_sandbox(image, ds, {'language': answer['language'], 'code': answer['code'],
+                                          'tests': config['tests']},
+                              240 if ds else 90, max_response=8192)
     try:
-        if not isinstance(proc.stdout,str) or len(proc.stdout)>8192:raise ValueError("Oversized grade response")
-        report = json.loads(proc.stdout)
-        status = report["status"]
-        passed_weight,total_weight,passed,count=(report[k] for k in ("passed_weight","total_weight","passed","total"))
-        if any(type(v) is not int for v in (passed_weight,total_weight,passed,count)):raise ValueError("Non-integer judge result")
+        status = report['status']
+        passed_weight,total_weight,passed,count=(report[k] for k in ('passed_weight','total_weight','passed','total'))
+        if any(type(v) is not int for v in (passed_weight,total_weight,passed,count)):
+            raise ValueError('Non-integer judge result')
     except (KeyError, TypeError, ValueError) as exc:
-        raise JudgeUnavailable("Coding judge returned an invalid result.") from exc
+        raise JudgeUnavailable('Coding judge returned an invalid result.') from exc
     protocol = report.get('comparison_protocol')
     if protocol is not None and (type(protocol) is not int or protocol not in (2,3)):
         raise JudgeUnavailable('Unsupported coding judge comparison protocol.')
@@ -196,6 +339,8 @@ def evaluate_code(raw_config, raw_answer, max_marks, *, instructor_diagnostics=N
         or (passed == count) != (passed_weight == total_weight)
         or (status == 'compile_error' and (passed != 0 or passed_weight != 0))):
         raise JudgeUnavailable("Coding judge result failed validation.")
+    if protocol != 3 and not _possible_weight([t['weight'] for t in config['tests']], passed, passed_weight):
+        raise JudgeUnavailable('Coding judge aggregate weight is inconsistent.')
     if protocol == 3:
         outcomes = report.get('outcomes')
         allowed = ('pass','wrong_output','runtime_error','time_limit','output_limit','compile_error')
@@ -214,14 +359,32 @@ def evaluate_code(raw_config, raw_answer, max_marks, *, instructor_diagnostics=N
     awarded = (max_marks * Decimal(passed_weight) / Decimal(total_weight)).quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP)
     if status == "compile_error":
-        return Decimal("0"), False, "Compilation failed. Check the program and try again."
+        note = "Compilation failed. Check the program and try again."
+        return Decimal("0"), False, attach_verdict_counts(note, outcomes) if protocol == 3 else note
     note = f"Passed {passed}/{count} test cases."
     if protocol == 3:
         note += f" Weight {passed_weight}/{total_weight}."
         labels = [('wrong_output','output mismatch'),('runtime_error','runtime error'),('time_limit','timeout'),('output_limit','output limit')]
         failures = [f'{outcomes.count(key)} {label}' for key,label in labels if key in outcomes]
         if failures: note += ' ' + ', '.join(failures) + '.'
+        note = attach_verdict_counts(note, outcomes)
     return awarded, passed_weight == total_weight, note
+
+
+def run_structured_example(config, language, code, custom_input, *, debug=False):
+    """Explicit user input only; never retrieve a saved hidden example."""
+    from django.conf import settings
+    if debug: raise CodingConfigurationError('Debug replay is not supported for structured assessments.')
+    if not getattr(settings,'QUIZ_JUDGE_STRUCTURED_ASSESSMENTS',False):
+        raise JudgeUnavailable('Structured assessment mode is not activated.')
+    if not isinstance(custom_input,str) or _utf8_size(custom_input)>4096:
+        raise CodingConfigurationError('Invalid structured example input.')
+    mode=config['assessment_mode']
+    probe={**config,'tests':[{'input':custom_input,'expected_output':'null' if mode=='python_function' else '[]'}]}
+    clean=validate_config(probe)
+    try: answer=prepare_answer(clean,validate_submission({'language':language,'code':code},clean['languages']))
+    except ValueError as exc: raise CodingConfigurationError(str(exc)) from exc
+    return run_custom_code('python',answer['code'],clean['tests'][0]['input'],runtime_profile='standard')
 
 
 def select_scratch_runtime(language, settings, runtime_profile=None):
@@ -270,37 +433,17 @@ def run_custom_code(language, code, custom_input, *, debug=False, breakpoints=No
         unpack(language, code)
     except ValueError as exc:
         raise CodingConfigurationError(str(exc)) from exc
-    if not isinstance(custom_input, str) or len(custom_input.encode('utf-8')) > 4096:
+    if not isinstance(custom_input, str) or _utf8_size(custom_input) > 4096:
         raise CodingConfigurationError('Custom input must be UTF-8 text up to 4096 bytes.')
     from django.conf import settings
     if not getattr(settings, 'QUIZ_JUDGE_ENABLED', False) or not shutil.which('docker'):
         raise JudgeUnavailable('Coding judge is not available.')
     image, ds = select_scratch_runtime(language, settings, runtime_profile)
-    name = 'edusphere-try-' + uuid.uuid4().hex
-    argv = ['docker','run','--pull=never','--rm','--init','-i','--name',name,'--network=none','--read-only',
-            '--cpus=1','--memory=2048m' if ds else '--memory=1024m',
-            '--memory-swap=2048m' if ds else '--memory-swap=1024m','--pids-limit=64',
-            '--cap-drop=ALL','--security-opt=no-new-privileges','--user=10001:10001',
-            '--tmpfs=/tmp:rw,exec,nosuid,nodev,size=256m','--ulimit=nofile=64:64',image]
-    payload = json.dumps({'mode':'debug' if debug and language=='python' else 'custom','language':language,
-                          'code':code,'input':custom_input,
-                          'breakpoints':breakpoints or {} if debug else {}})
+    payload = {'mode': 'debug' if debug and language == 'python' else 'custom',
+               'language': language, 'code': code, 'input': custom_input,
+               'breakpoints': (breakpoints or {}) if debug else {}}
+    report = _run_sandbox(image, ds, payload, 120 if ds else 90, max_response=1200000)
     try:
-        completed = subprocess.run(argv,input=payload,text=True,capture_output=True,timeout=120 if ds else 90,check=False)
-    except subprocess.TimeoutExpired as exc:
-        try:
-            subprocess.run(['docker','rm','-f',name],capture_output=True,timeout=6,check=False)
-        except (OSError,subprocess.SubprocessError):
-            pass
-        raise JudgeUnavailable('Code execution timed out.') from exc
-    except (OSError,subprocess.SubprocessError) as exc:
-        raise JudgeUnavailable('Coding judge could not be launched.') from exc
-    if completed.returncode:
-        raise JudgeUnavailable('Coding judge failed.')
-    try:
-        if not isinstance(completed.stdout,str) or len(completed.stdout)>1200000:raise ValueError('Oversized judge response')
-        report=json.loads(completed.stdout)
-        if not isinstance(report,dict):raise ValueError('Unexpected judge response')
         if report.get('status') not in ('success','compile_error','runtime_error','time_limit','output_limit','execution_error'):
             raise ValueError('Unexpected execution status')
         if not isinstance(report.get('stdout'),str) or len(report['stdout'])>32768:
@@ -325,7 +468,7 @@ def run_custom_code(language, code, custom_input, *, debug=False, breakpoints=No
                 if (not isinstance(event,dict) or
                     set(event)!={'file','line','breakpoint','locals'} or
                     not isinstance(event['file'],str) or len(event['file'])>48 or
-                    not isinstance(event['line'],int) or not 1<=event['line']<=5000 or
+                    type(event['line']) is not int or not 1<=event['line']<=5000 or
                     type(event['breakpoint'])!=bool or not isinstance(event['locals'],dict)):
                     raise ValueError('Invalid trace event')
         return {'status':report['status'],'stdout':report['stdout'],

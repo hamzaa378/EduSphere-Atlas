@@ -11,6 +11,29 @@ from rest_framework.throttling import SimpleRateThrottle
 class PrincipalJudgeThrottle(SimpleRateThrottle):
     scope = 'judge_exec'
 
+    def allow_request(self, request, view):
+        from core.judge_capacity import shared_rate, CapacityUnavailable
+        from rest_framework.exceptions import APIException
+        user_id = getattr(request.user, 'user_id', None)
+        if user_id is None or self.rate is None:
+            return super().allow_request(request, view)
+        try:
+            admitted = shared_rate(self.scope, int(user_id), self.num_requests, self.duration)
+        except CapacityUnavailable:
+            class SharedAdmissionUnavailable(APIException):
+                status_code = 503
+                default_detail = 'Shared judge admission unavailable.'
+            raise SharedAdmissionUnavailable()
+        if admitted is None:
+            return super().allow_request(request, view)
+        return admitted
+
+    def wait(self):
+        # Shared rolling-window rejection has no per-worker history.
+        if not hasattr(self, 'history'):
+            return self.duration
+        return super().wait()
+
     def get_cache_key(self, request, view):
         user_id = getattr(request.user, 'user_id', None)
         if user_id is None:

@@ -7,6 +7,7 @@ from django.core.validators import validate_email
 
 from accounts.authorization import require_role
 from core.constants import Roles
+from core.validators import validate_positive_integer
 from core.exceptions import BusinessRuleError, NotFoundError, ValidationError, PermissionDeniedError
 
 from assignments.repository import instructor_owns_offering
@@ -43,6 +44,8 @@ TIME_RE = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 
 
 def _required(data, field):
+    if not isinstance(data, dict):
+        raise ValidationError("Invalid request payload.")
     value = data.get(field)
     if value is None or (isinstance(value, str) and not value.strip()):
         raise ValidationError(f"{field} is required.")
@@ -50,13 +53,8 @@ def _required(data, field):
 
 
 def _positive_int(value, field):
-    try:
-        value = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValidationError(f"{field} must be an integer.") from exc
-    if value <= 0:
-        raise ValidationError(f"{field} must be positive.")
-    return value
+    validate_positive_integer(value, field)
+    return int(value)
 
 
 def _money_number(value, field, allow_zero=False):
@@ -64,6 +62,8 @@ def _money_number(value, field, allow_zero=False):
         result = Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError) as exc:
         raise ValidationError(f"{field} must be numeric.") from exc
+    if not result.is_finite():
+        raise ValidationError(f"{field} must be finite.")
     if result < 0 or (not allow_zero and result == 0):
         raise ValidationError(f"{field} must be {'zero or positive' if allow_zero else 'positive'}.")
     return result

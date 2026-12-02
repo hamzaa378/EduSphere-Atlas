@@ -1,0 +1,2 @@
+# Optional distributed judge admission only; existing installs remain unchanged.
+redis>=5.2,<7

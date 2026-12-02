@@ -1346,6 +1346,9 @@ class QuizService:
                 if str(row['question_type']).upper() == 'CODING':
                     question['coding_languages'] = coding_metadata.get(question_id, {}).get('languages', [])
                     question['sample_tests'] = coding_metadata.get(question_id, {}).get('sample_tests', [])
+                    for key in ('assessment_mode','function_signature'):
+                        if key in coding_metadata.get(question_id, {}):
+                            question[key] = coding_metadata[question_id][key]
                 if str(row["question_type"]).upper() == "FILL_BLANK":
                     keyword_rows = get_keywords(question_id)
                     # Students need only the number and positions of blanks.
@@ -1982,6 +1985,8 @@ class QuizService:
             raise ValidationError("question_reviews must be a list with at most one entry per reviewable question.")
         new_scores = {int(g["question_id"]): Decimal(str(g["marks_awarded"])) for g in grades}
         updated = set()
+        saved_feedback = {}
+        from .verdict_summary import merge_review_note
         for item in question_reviews:
             if not isinstance(item, dict):
                 raise ValidationError("Each question review must be an object.")
@@ -1998,6 +2003,10 @@ class QuizService:
             feedback = item.get("feedback")
             if not isinstance(feedback,str) or not feedback.strip() or len(feedback.strip().encode("utf-8")) > 1000:
                 raise ValidationError("Provide up to 1000 characters of rubric feedback per reviewed answer.")
+            try:
+                saved_feedback[qid] = merge_review_note(reviewable[qid].get('grading_note') if reviewable[qid]['question_type']=='CODING' else None, feedback.strip())
+            except ValueError as exc:
+                raise ValidationError(str(exc)) from exc
             updated.add(qid)
             new_scores[qid] = marks
         if not set(long_text) <= updated:
@@ -2035,7 +2044,7 @@ class QuizService:
             changed_row = set_question_grade(
                 int(grading["grading_id"]), qid, mark,
                 "Y" if mark == Decimal(str(reviewable[qid]["max_marks"])) else "N",
-                str(item["feedback"]).strip(),
+                saved_feedback[qid],
             )
             if changed_row != 1:
                 raise BusinessRuleError("Unable to update the question's grading record.")

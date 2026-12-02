@@ -1,6 +1,7 @@
 """Short-lived JWTs bound to an Oracle-backed revocable browser session."""
 from datetime import datetime, timedelta, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
+import re
 
 import jwt
 from django.conf import settings
@@ -45,4 +46,18 @@ def decode_token(token: str, expected_type: str):
     )
     if payload.get('type') != expected_type:
         raise jwt.InvalidTokenError('Incorrect token type.')
+    subject = payload.get('sub')
+    if (not isinstance(subject, str) or not re.fullmatch(r'[1-9][0-9]{0,9}', subject)
+            or int(subject) > 2147483647):
+        raise jwt.InvalidTokenError('Invalid token subject.')
+    sid = payload.get('sid')
+    try:
+        if not isinstance(sid, str) or str(UUID(sid)) != sid:
+            raise ValueError('Noncanonical session identifier.')
+    except (ValueError, TypeError, AttributeError):
+        raise jwt.InvalidTokenError('Invalid session identifier.') from None
+    if expected_type == 'refresh':
+        generation = payload.get('gen')
+        if type(generation) is not int or not 0 <= generation <= 1000000:
+            raise jwt.InvalidTokenError('Invalid refresh generation.')
     return payload

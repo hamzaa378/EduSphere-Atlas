@@ -12,13 +12,13 @@ MAX_TOTAL_BYTES = 40000
 MAX_HELPER_BYTES = 12000
 MAX_HELPERS = 5
 EXTENSIONS = {
-    'python': ('.py',), 'javascript': ('.js',),
+    'python': ('.py',), 'javascript': ('.js',), 'typescript': ('.ts',),
     'c': ('.c', '.h'), 'cpp': ('.cpp', '.hpp', '.h'),
     'java': ('.java',), 'go': ('.go',), 'ruby': ('.rb',),
     'php': ('.php',), 'perl': ('.pl', '.pm'),
 }
 MAIN_FILES = {'python':'main.py','javascript':'main.js','c':'main.c',
-              'cpp':'main.cpp','java':'Main.java','go':'main.go',
+              'cpp':'main.cpp','typescript':'main.ts','java':'Main.java','go':'main.go',
               'ruby':'main.rb','php':'main.php','perl':'main.pl'}
 PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]{0,38}\.[A-Za-z0-9]{1,4}$')
 

@@ -34,3 +34,9 @@ test('normalized signature is order-sensitive for cases, not language order',()=
 test('case normalizer does not mutate source',()=>{
  const source=row({accepted_outputs:['one']});const out=normalizeCaseBatch([source]);out[0].accepted_outputs.push('two');assert.deepEqual(source.accepted_outputs,['one'])
 })
+
+test('multibyte test inputs obey the worker byte limit',()=>{
+ assert.equal(normalizeCaseBatch([row({input:'é'.repeat(2048)})])[0].input.length,2048)
+ assert.throws(()=>normalizeCaseBatch([row({input:'é'.repeat(2049)})]),/4096 bytes/)
+ assert.throws(()=>normalizeCaseBatch([row({input:'😀'.repeat(1025)})]),/4096 bytes/)
+})

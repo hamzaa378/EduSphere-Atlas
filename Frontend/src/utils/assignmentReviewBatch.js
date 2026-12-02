@@ -9,7 +9,8 @@ export function feedbackChanges(rows, assignmentId) {
   const feedback=String(row.feedback??'')
   if(feedback===String(row.saved_feedback??''))continue
   if(feedback.length>1000)throw Error('Feedback must be at most 1000 characters.')
-  result.push({submission_id:id,feedback})
+  if(!validReviewRevision(row.review_revision))throw Error('Reload the current submission review before saving.')
+  result.push({submission_id:id,feedback,review_revision:row.review_revision})
  }
  return result
 }
@@ -48,3 +49,5 @@ export function reusableRubric(source,targetMaximum){
  if(total!==maximum)throw Error('Source rubric total must equal the target assignment maximum. Choose a matching rubric.')
  return result
 }
+
+export const validReviewRevision = value => typeof value==='string' && /^[0-9a-f]{64}$/.test(value)

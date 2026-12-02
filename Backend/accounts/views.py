@@ -76,6 +76,11 @@ class LoginView(APIView):
 
         update_last_login(int(user["user_id"]))
         refreshed_user = get_user_by_id(int(user["user_id"]))
+        # Account status may have changed after password verification.
+        if not refreshed_user or refreshed_user['account_status'] != 'ACTIVE':
+            return Response({"detail": "This account is not active."}, status=status.HTTP_403_FORBIDDEN)
+        if refreshed_user["password_hash"] != user["password_hash"]:
+            return Response({"detail": "Invalid username or password."}, status=status.HTTP_401_UNAUTHORIZED)
 
         try:
             log_activity(

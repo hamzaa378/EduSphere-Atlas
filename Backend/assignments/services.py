@@ -44,6 +44,7 @@ from core.audit import log_activity
 
 
 from database.connection import oracle_transaction
+from .review_revision import review_projection, require_review_revisions, resulting_revisions
 from .submission_content import prepare_submission
 from .idempotency import validate_key, payload_digest, replay_result
 from .web_project import parse_web_project
@@ -465,7 +466,7 @@ class AssignmentService:
         if assignment['submission_mode'] != 'CODE_ONLY':
             raise ValidationError('Not a coding assignment.')
         config = parse_config(get_coding_config(assignment_id)['coding_config'])
-        return {'languages': config['languages']}  # Never include tests or expected outputs.
+        return {'languages': config['languages'], **{k:config[k] for k in ('assessment_mode','function_signature') if k in config}}  # Never include tests or expected outputs.
 
     @staticmethod
     def public_coding_samples(user_role, student_id, instructor_id, assignment_id):
@@ -519,6 +520,9 @@ class AssignmentService:
         if language not in config['languages']:
             raise ValidationError('Language not enabled for this assignment.')
         try:
+            if config.get('assessment_mode') in ('python_function','sqlite_select'):
+                from quiz.coding_judge import run_structured_example
+                return run_structured_example(config,language,code,custom_input,debug=debug)
             return run_custom_code(language, code, custom_input,
                                    debug=debug, breakpoints=breakpoints)
         except CodingConfigurationError as exc:
@@ -555,10 +559,10 @@ class AssignmentService:
             raise NotFoundError("Assignment not found.")
         if not instructor_owns_offering(instructor_id, assignment['offering_id']):
             raise PermissionDeniedError("Instructor is not assigned to this offering.")
-        return get_assignment_submissions(assignment_id)
+        return [review_projection(row) for row in get_assignment_submissions(assignment_id)]
     @staticmethod
     def give_feedback(instructor_id, assignment_id, submission_id, feedback,
-                      practice_marks=None, set_practice_marks=False):
+                      practice_marks=None, set_practice_marks=False, expected_revision=None):
         validate_positive_integer(assignment_id, 'assignment_id')
         validate_positive_integer(submission_id, 'submission_id')
         if not isinstance(feedback, str) or len(feedback) > 1000:
@@ -595,10 +599,14 @@ class AssignmentService:
                             or normalized_marks < 0 or normalized_marks > maximum
                             or normalized_marks.as_tuple().exponent < -2):
                         raise ValidationError('Practice marks must be between 0 and the practice maximum (two decimals).')
+            require_review_revisions(get_assignment_submissions(assignment_id, [int(submission_id)]),
+                                     {int(submission_id): expected_revision})
             if record_submission_feedback(
                 assignment_id, submission_id, feedback,
                 practice_marks=float(normalized_marks) if normalized_marks is not None else None,
                 set_marks=set_practice_marks,
             ) != 1:
                 raise NotFoundError('Submission not found in this assignment.')
-        return {'message':'Course feedback and practice points saved; official marks unchanged.'}
+            revisions = resulting_revisions(get_assignment_submissions(assignment_id, [int(submission_id)]), [int(submission_id)])
+        return {'message':'Course feedback and practice points saved; official marks unchanged.',
+                'review_revision': revisions[str(int(submission_id))]}

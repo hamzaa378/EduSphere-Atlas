@@ -35,7 +35,19 @@ docs/            Setup and release scope
 
 ## Release status
 
-**v1.0.0-preview.7** — [Consolidated Preview 7](docs/PREVIEW_7_CONSOLIDATED.md). Cumulative 7A–7E application source, with native starter acceptance tooling. Protected Windows baseline: Preview 6. Windows compilation and live acceptance pending. Deploy matching frontend/backend together.
+**v1.0.0-rc.1** — [Consolidated RC1](docs/RC1_CONSOLIDATED.md). Cumulative RC1-A–E source; Windows and native acceptance pending. Preview 7 remains the protected working installation. Experimental execution and Redis admission remain disabled.
+
+**v1.0.0-rc.1e** — [Structured authoring, student practice, verdict and gradebook triage, browser smoke and recovery tooling](docs/RC1_E.md). Source checkpoint; experimental modes remain disabled and native acceptance is pending.
+
+**v1.0.0-rc.1d** — [Structured assessment modes, durable aggregate verdicts, optional distributed admission, and native diagnostics](docs/RC1_D.md). Experimental Python function and SQLite SELECT grading use the existing standard Docker image and host-side comparison; disabled by default pending native acceptance. No Oracle schema or worker image change. Optional Redis requires its separate dependency and native contention gate.
+
+**v1.0.0-rc.1c** — [Programming evaluation integrity and opt-in case isolation](docs/RC1_C.md). Host TypeScript validator synchronized with the existing judge; UTF-8 transport and weighted report integrity strengthened. Isolated case grading remains disabled pending native acceptance and timing checks. No schema or judge image changes.
+
+**v1.0.0-rc.1b** — [Assignment review revisions and gradebook coverage](docs/RC1_B.md). Cumulative RC1-A; Preview 7 remains protected. Frontend and backend must be deployed together.
+
+**v1.0.0-rc.1a** — [Identity and transaction hardening](docs/RC1_A.md). Cumulative Preview 7 source; protected Windows baseline: Preview 7 (build, native judge and starter gates passed; sign-in/navigation user-confirmed). RC1-A portable verification only. No schema or judge changes.
+
+**v1.0.0-preview.7** — [Consolidated Preview 7](docs/PREVIEW_7_CONSOLIDATED.md). Cumulative 7A–7E application source, with native starter acceptance tooling. Windows compilation and native acceptance passed via recovery HF1; basic sign-in and navigation user-confirmed. Broader live workflow tests remain pending. Deploy matching frontend/backend together.
 
 **v1.0.0-preview.7e** — [Academic analytics and private practice history](docs/PREVIEW_7E.md). Recorded programming outcomes, assessment follow-up filters and valid-score reporting. Protected Windows baseline: Preview 6. Preview 7 native acceptance pending; matching frontend/backend required.
 

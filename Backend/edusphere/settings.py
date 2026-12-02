@@ -164,6 +164,11 @@ EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD','')
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL','')
 
 QUIZ_JUDGE_ENABLED = os.getenv("QUIZ_JUDGE_ENABLED", "false").strip().lower() == "true"
+QUIZ_JUDGE_ISOLATED_CASES = os.getenv("QUIZ_JUDGE_ISOLATED_CASES", "false").strip().lower() == "true"
+QUIZ_JUDGE_STRUCTURED_ASSESSMENTS = os.getenv("QUIZ_JUDGE_STRUCTURED_ASSESSMENTS", "false").strip().lower() == "true"
+QUIZ_JUDGE_REDIS_URL = os.getenv("QUIZ_JUDGE_REDIS_URL", "")
+QUIZ_JUDGE_REDIS_NAMESPACE = os.getenv("QUIZ_JUDGE_REDIS_NAMESPACE", "edusphere:judge")
+QUIZ_JUDGE_GLOBAL_CONCURRENCY = int(os.getenv("QUIZ_JUDGE_GLOBAL_CONCURRENCY", "4"))
 QUIZ_JUDGE_IMAGE = os.getenv("QUIZ_JUDGE_IMAGE", "edusphere-quiz-judge:phase10")
 # Optional, independently built DS image. Disabled unless the operator opts in.
 QUIZ_JUDGE_DATA_SCIENCE_ENABLED = os.getenv("QUIZ_JUDGE_DATA_SCIENCE_ENABLED", "false").strip().lower() == "true"

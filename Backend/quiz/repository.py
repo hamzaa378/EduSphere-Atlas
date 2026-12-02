@@ -503,8 +503,8 @@ def set_coding_config(question_id, config_json):
 
 
 def get_student_coding_metadata(question_ids):
-    """Metadata-only read; callers MUST NOT expose test case I/O to students."""
-    import json
+    """Allowlist public examples and validated metadata; never expose hidden test I/O."""
+    from quiz.coding_judge import parse_config
     if not question_ids:
         return {}
     ids = [int(qid) for qid in question_ids]
@@ -517,7 +517,7 @@ def get_student_coding_metadata(question_ids):
     metadata = {}
     for row in rows:
         try:
-            spec = json.loads(row.get('coding_config') or '{}')
+            spec = parse_config(row.get('coding_config'))
             enabled = spec.get('languages', [])
             public_cases = [
                 {'input': case['input'], 'expected_output': case['expected_output'],
@@ -528,6 +528,7 @@ def get_student_coding_metadata(question_ids):
             metadata[int(row['question_id'])] = {
                 'languages': [x for x in TRUSTED_CODING_LANGUAGES if x in enabled],
                 'sample_tests': public_cases,
+                **({'assessment_mode':spec['assessment_mode'], **({'function_signature':{'name':spec['function_signature']['name'],'parameters':spec['function_signature']['parameters']}} if spec['assessment_mode']=='python_function' else {})} if spec.get('assessment_mode') in ('python_function','sqlite_select') else {}),
             }
         except (ValueError, TypeError, AttributeError, KeyError):
             metadata[int(row['question_id'])] = {'languages': [], 'sample_tests': []}

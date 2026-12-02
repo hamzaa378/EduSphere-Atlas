@@ -377,35 +377,34 @@ def assignment_exists_for_component(component_id):
 
     return row is not None    
 
-def get_assignment_submissions(
-    assignment_id,
-):
+def get_assignment_submissions(assignment_id, submission_ids=None):
+    """Instructor-only projection; use identical raw values for revisions.
+
+    Scoped snapshot reads exclude source previews and never read file contents.
+    The caller holds the assignment lock for grading writes.
+    """
+    ids = tuple(submission_ids) if submission_ids is not None else None
+    if ids is not None and not 1 <= len(ids) <= 100:
+        raise ValueError('Expected 1–100 submission identifiers.')
+    scope = ' AND s.SUBMISSION_ID IN (' + ','.join('?' for _ in ids) + ')' if ids is not None else ''
+    preview = '' if ids is not None else 'DBMS_LOB.SUBSTR(s.SUBMISSION_TEXT,4000,1) AS SUBMISSION_PREVIEW,'
     return fetch_all(
         f"""
-        SELECT
-            SUBMISSION_ID,
-            ASSIGNMENT_ID,
-            STUDENT_ID,
-            SUBMISSION_VERSION,
-            SUBMITTED_AT,
-            FILE_URL,
-            SUBMISSION_KIND, SOURCE_LANGUAGE, SUBMISSION_FILE_NAME,
-            DBMS_LOB.SUBSTR(SUBMISSION_TEXT, 4000, 1) AS SUBMISSION_PREVIEW,
-            AUTO_MARKS, AUTO_FEEDBACK, JUDGE_STATUS,
-            SUBMISSION_STATUS,
-            FEEDBACK,
-            PRACTICE_MARKS, RUBRIC_TOTAL,
-            DBMS_LOB.SUBSTR(RUBRIC_SCORES,4000,1) AS RUBRIC_SCORES,
-            (SELECT a.PRACTICE_MAX_MARKS FROM {object_name("ASSIGNMENT")} a
-             WHERE a.ASSIGNMENT_ID=?) AS PRACTICE_MAX_MARKS
-        FROM {object_name("ASSIGNMENT_SUBMISSION")}
-        WHERE ASSIGNMENT_ID = ?
-        ORDER BY STUDENT_ID, SUBMISSION_VERSION DESC
-        """,
-        (
-            assignment_id,
-            assignment_id,
-        )
+        SELECT s.SUBMISSION_ID, s.ASSIGNMENT_ID, s.STUDENT_ID,
+            s.SUBMISSION_VERSION, s.SUBMITTED_AT, s.FILE_URL,
+            s.SUBMISSION_KIND, s.SOURCE_LANGUAGE, s.SUBMISSION_FILE_NAME,
+            {preview}
+            s.AUTO_MARKS, s.AUTO_FEEDBACK, s.JUDGE_STATUS,
+            s.SUBMISSION_STATUS, s.FEEDBACK, s.PRACTICE_MARKS, s.RUBRIC_TOTAL,
+            DBMS_LOB.SUBSTR(s.RUBRIC_SCORES,4000,1) AS RUBRIC_SCORES,
+            a.PRACTICE_MAX_MARKS, a.COMPONENT_ID, ac.MAX_MARKS AS OFFICIAL_MAX_MARKS,
+            DBMS_LOB.SUBSTR(a.RUBRIC_CONFIG,4000,1) AS REVIEW_RUBRIC
+        FROM {object_name("ASSIGNMENT_SUBMISSION")} s
+        JOIN {object_name("ASSIGNMENT")} a ON a.ASSIGNMENT_ID=s.ASSIGNMENT_ID
+        LEFT JOIN {object_name("ASSESSMENT_COMPONENT")} ac ON ac.COMPONENT_ID=a.COMPONENT_ID
+        WHERE s.ASSIGNMENT_ID=?{scope}
+        ORDER BY s.STUDENT_ID, s.SUBMISSION_VERSION DESC
+        """, (assignment_id, *(ids or ()))
     )
 
 def record_submission_feedback(assignment_id, submission_id, feedback, practice_marks=None, set_marks=False):

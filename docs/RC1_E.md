@@ -1,0 +1,36 @@
+# RC1-E — Assessment usability and release acceptance preparation
+
+Baseline: RC1-D, archive SHA-256 `2447ac6d758a7e64b95fbc84ba5319f52563976381beddc2c75782c41b1148c1`.
+Protected Windows installation remains Preview 7. This is a source checkpoint, not a compiled release or a production security certification.
+
+## Structured assessment authoring and student practice
+
+- Assignment creation has a local structured assessment wizard for Python positional function signatures and SQLite SELECT cases. It emits JSON into the existing instructor draft, only with explicit application/replace confirmation. The normal server create operation is unchanged. Changes to course/account clear the local authoring context.
+- Question Bank editing has a function signature starter preview, case validation, exact-JSON controls and the shared SQL fixture builder. Existing quick creation remains console-oriented; create a coding question and then configure its structured mode in the question detail.
+- The table builder opens a local copy of the selected case input and exposes editable table names, columns, rows and JSON-typed cells. It rejects stale input and invalid shapes; invalid raw JSON is not silently replaced. It supports 1–4 tables, 1–12 columns, up to 100 rows/table, 4096 bytes of serialized fixture text. Server canonical serialization is authoritative (its escaped Unicode can be larger than client JSON). Expected results remain explicit JSON, not generated from student code. Public/hidden selection and weights are retained.
+- The assignment and quiz student interfaces present a single-source textarea and custom-run action for structured modes instead of the multi-file console IDE. The SQL fixture builder is available for custom inputs only. No hidden data is supplied to custom examples. Existing helper files are not silently deleted; the student may confirm their removal. The existing console IDE remains available for console assessments.
+- The assignment insert-starter control is mode-aware; console syntax preview is not presented as SQL syntax highlighting. Python and SQLite structured modes remain experimental, disabled by default. Operator must verify native acceptance before activation. SQL is SQLite SELECT only; no live Oracle query execution, DDL/DML exercises or additional function languages added.
+- Authoring checks are advisory. Backend validation rejects invalid JSON and duplicate keys in case values; local browser parsing is not an authority. The existing Python harness remains same-process with submitted code; not a tamper-proof adversarial function-grading solution.
+
+## Integration, reporting and accessibility
+
+- Quiz repository metadata uses full stored-config validation before constructing an allowlisted response. Malformed modes, signatures and visibility settings yield no coding metadata. Valid explicitly public samples are preserved. No hidden case input, expected output, weight or hidden-count field added to that response.
+- Assignment custom/public sample/debug runs use request revisions and auth epoch; quiz custom/debug results check auth epoch, quiz/attempt IDs and captured answer/input. These changes guard these specific response paths, not all application reads/writes. No automatic execution of draft source.
+- Validated aggregate verdict counts are shown with labeled native meters in authorized assignment review/history and quiz review views. No weighted marks are inferred from counts, and legacy notes remain legacy. No new persistence format, per-case audit history or cross-course analytics endpoint.
+- Gradebook coverage can filter assessments with missing/unavailable marks and optionally compute a paged enrollment discrepancy queue with existing inspect action. It is limited to the loaded, filtered projection, not authoritative reconciliation of underlying quiz/assignment records or an overdue determination. Zero marks remain recorded.
+- Shared DataTable All mode uses 50-row pages above 200 matching rows; explicit positive page sizes capped at 200. This is a DOM rendering bound, not server paging or a measured speedup. New fixture controls use labels, native buttons and scrollable regions, and verdicts have text labels alongside meters. Complete WCAG and responsive audits remain pending.
+
+## Native acceptance and recovery tooling
+
+`python scripts/test_rc1_native_gate.py --report-directory <fresh-directory> --prepare-only` prepares the 19 isolated judge scenarios/26 case outcomes and 10 structured/policy scenarios without Docker. Without `--prepare-only`, it checks the Linux engine and exact previously verified local image IDs, then runs 25 legacy judge scenarios, 30 modular starter outcomes, 26 isolated case outcomes and 10 structured/policy scenarios. No image rebuild/pull or persistent feature activation. Redis contention and Oracle concurrency remain separate.
+
+`python scripts/test_rc1_browser_native.py --role INSTRUCTOR --confirm-staging --report <fresh-report.json>` is an optional localhost-only browser smoke gate. Run in a separate Playwright/Chromium environment with both application servers running, using dedicated staging accounts. Prompts for password securely (or accepts explicitly set `ATLAS_SMOKE_USERNAME`/`ATLAS_SMOKE_PASSWORD` environment variables). Optional `--offering-id` opens an authorized course. Checks sign-in, role routes, two viewports, basic keyboard focus and logout; does not create assignments, submit work, change marks or publish grades. Login/logout perform ordinary session changes. No screenshots/token dumps. Not full UI workflow acceptance.
+
+`python scripts/resume_rc1_native.py --help` describes recovery arguments. The consolidated release must supply pinned archive hash and counts and the exact original build evidence directory. The verifier checks ZIP manifest membership and SHA-256, source bytes, exact TAP summaries, prior successful gate markers, inventory paths and every production file/hash. It directly parses JSON arrays and supports UTF-16 Windows logs and UTF-8 BOM inventory. It verifies private config equality with the separate protected baseline without printing secrets. `--verify-only` never dispatches Docker. Full resume invokes the combined native gate, rechecks evidence/source/assets/config and emits a separate receipt. It does not repeat builds, migrations, dependency installation or re-run Oracle preflight. Prior read-only preflight evidence is reused. The recovery summary is not production acceptance. A consolidated Windows launcher has not yet been bound to the final RC1 hash.
+
+## Portable verification
+
+- 1,347 backend executions (5 new metadata tests), 662 frontend tests (13 new), 118 Vue SFCs, 6 installer structure tests.
+- 8 independent synthetic recovery verifier tests, added to CI separately; 2 native fixture preparation suites (not Docker execution).
+- Portable tests used existing dependencies extracted from the supplied Preview 3 package; native Windows binaries were not executed. No Oracle, Redis, Docker or browser runtime acceptance in this environment.
+- No mandatory dependencies, Oracle schema changes, Docker worker changes or activation of experimental modes. Native browser, Redis, structured/isolated grading and multi-session concurrency are pending. Comprehensive hostile-code testing and official gradebook reconciliation remain open.
