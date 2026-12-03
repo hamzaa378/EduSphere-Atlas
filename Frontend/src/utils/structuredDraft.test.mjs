@@ -10,3 +10,7 @@ test('fixture bounds and case-insensitive duplicate names',()=>{for(const change
 test('function draft checks argument count and retains visibility and weight',()=>{const c=config();assert.deepEqual(validateStructuredDraft(c),c);c.tests[0].input='[]';assert.throws(()=>validateStructuredDraft(c))})
 test('structured modes reject comparison overrides, unsupported language and nonfinite JSON',()=>{for(const change of [c=>c.tests[0].comparison='tokens',c=>c.tests[0].accepted_outputs=['5'],c=>c.languages=['python','c'],c=>c.tests[0].expected_output='1e999',c=>c.tests[0].input='{"x":2}']){const c=config();change(c);assert.throws(()=>validateStructuredDraft(c))}})
 test('SQL draft checks fixture and row-shaped result',()=>{const c={assessment_mode:'sqlite_select',languages:['python'],tests:[{input:JSON.stringify(fixture()),expected_output:'[[1],[2]]',weight:1,hidden:false}]};assert.deepEqual(validateStructuredDraft(c),c);c.tests[0].expected_output='[1,2]';assert.throws(()=>validateStructuredDraft(c))})
+
+test('Ruby function mode keeps its own carrier and method starter',()=>{
+ const c={...config(),assessment_mode:'ruby_function',languages:['ruby']};assert.equal(validateStructuredDraft(c).assessment_mode,'ruby_function');assert.match(starterFor('ruby_function',c.function_signature),/def solve\(x\)[\s\S]*end/);assert.throws(()=>validateStructuredDraft({...c,languages:['python']}));assert.throws(()=>starterFor('ruby_function',{name:'end',parameters:[]}))
+})

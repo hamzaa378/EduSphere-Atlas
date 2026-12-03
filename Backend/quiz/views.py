@@ -3,7 +3,7 @@
 from accounts.authentication import LMSJWTAuthentication
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from accounts.permissions import IsAcademicPrincipal
 
 from .services import QuizService
 from core.judge_throttle import PrincipalJudgeThrottle, PrincipalPreflightThrottle
@@ -25,7 +25,7 @@ class NoStoreQuizAPIView(APIView):
 
 
 class QuizCreateView(NoStoreQuizAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsInstructor]
 
     def post(self, request):
         result = QuizService.create_quiz(
@@ -114,7 +114,7 @@ class QuizPoolQuestionView(NoStoreQuizAPIView):
 
 
 class QuizListView(NoStoreQuizAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAcademicPrincipal]
 
     def get(self, request):
         result = QuizService.list_quizzes(
@@ -649,9 +649,9 @@ class CodingCustomRunView(NoStoreQuizAPIView):
         if not attempt or attempt.get('submitted_at') or int(attempt['student_id']) != int(request.user.student_id):
             raise ValidationError('Only active quiz attempts can run code.')
         try:
-            if selected.get('assessment_mode') in ('python_function','sqlite_select'):
+            if selected.get('assessment_mode') in ('python_function','ruby_function','sqlite_select'):
                 from .coding_judge import run_structured_example
-                config={'assessment_mode':selected['assessment_mode'],'languages':['python']}
+                config={'assessment_mode':selected['assessment_mode'],'languages':selected['coding_languages']}
                 if 'function_signature' in selected: config['function_signature']=selected['function_signature']
                 result=run_structured_example(config,language,request.data.get('code'),request.data.get('input',''),debug=request.data.get('debug') is True)
                 return Response({'success':True,'data':result})

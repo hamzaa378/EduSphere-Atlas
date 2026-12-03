@@ -1,0 +1,30 @@
+# Release candidate 2A — judge and assessment hardening
+
+Protected working baseline: consolidated RC1. The uploaded RC1 Windows evidence archive contained 34 readable members, all six native report groups passed, 1,347 backend and 662 frontend executions, 121 production files and 76 visible Oracle tables at stage 34. Native Redis, owner verification, Oracle write concurrency and comprehensive browser tests were not run. RC2-A is a source checkpoint, not a compiled Windows release.
+
+## Changes
+
+* Bounded binary subprocess transport drains stdout/stderr concurrently, caps stdout at 8,192 bytes for grading reports or 1,200,000 for scratch/isolated reports, stderr at 65,536 and input at 512,000. It stops at a shared deadline; the host kills the CLI and attempts named container cleanup on failure. No raw response content is logged. Pipes and cleanup are not a guarantee against a compromised Docker daemon or arbitrary descendant process lifetime. Native Windows acceptance required.
+* Python function adapter checks the runtime function type, module, filename, signature without following wrappers and serialized return size. JSON results are validated and canonicalized on the host. Ruby function adapter uses a sandbox module and exact required positional parameter metadata; only its designated Ruby carrier is allowed. Both remain same-process function harnesses, not tamper-proof execution attestations. Ruby supports plain method definitions with JSON-compatible returns. SQL remains Python-carried SQLite, not operational Oracle.
+* SQLite bounds virtual machine operations, variables, attached databases, result bytes and columns, temp storage, and declared table/column reads. Only permitted SELECT queries and functions are supported; explicitly declared `rowid` columns are distinct from undeclared pseudocolumns. Structured expected results must be equally wide scalar rows. No Oracle access.
+* Optional `QUIZ_JUDGE_PRIVATE_VERDICT_HISTORY=true` appends per-case evidence via the existing `PR_LOG_ACTIVITY` in the assignment or quiz grade transaction. Administrator audit search `PROGRAMMING_VERDICT_V1` returns the record. Version 1 JSON contains object IDs, config SHA-256, and tuples `[case_number, hidden_0_or_1, weight, outcome_index]`. Index mapping: 0 pass, 1 wrong_output, 2 runtime_error, 3 time_limit, 4 output_limit, 5 compile_error. Earned weight is weight for pass, zero otherwise. Subject account is used for audit attribution, not a claim the student performed grading. No hidden inputs, expected values, source, raw stdout or stderr stored; no historical backfill. Existing aggregate notes preserved. No new database table. Instructor per-case history browsing is not yet implemented; instructor reference diagnostics are separate and do not save results. Enable only after native Oracle staging write/rollback verification and audit access review. Database owners can alter database records; this is not cryptographically immutable storage.
+* Assignment configuration updates and submission version allocation use the existing assignment lock. Configuration, maximum and course membership are rechecked before storing coding marks. Optional quiz history rechecks evaluated question snapshots before grading writes. Native Oracle concurrent mutation tests remain pending.
+* Assignment reference preflight now exposes authorized per-case outcomes and advisory readiness (repeated input groups, conflicting exact outputs, public/hidden coverage and total weights). Quiz reference preflight gains the same readiness summary. Frontend results are guarded against stale context. No automatic marks or official grade writes in reference checks.
+* Standard isolated grading and data-science isolated grading have separate settings. Both are off by default. The activation planner checks current manifest, native receipt, trusted standard image and an explicit operator latency budget. It only prints an isolated-standard staging plan; it does not edit .env or activate anything. Data science stays on its separately configured existing mode until independently accepted. Structured modes and private history remain disabled in the plan.
+
+## Native acceptance, after RC2-A is compiled into its own staging installation
+
+Use the staged project's virtual environment. Do not run against protected RC1 or copy private .env into source control. Oracle writes, live grade publication and Redis application configuration are not required for the native runner.
+
+```
+.\.venv\Scripts\python.exe scripts\test_rc2a_native.py --report rc2a-native.json --repeats 2
+.\.venv\Scripts\python.exe scripts\plan_rc2a_activation.py --receipt rc2a-native.json --confirm-staging --max-three-case-seconds 20
+```
+
+The 20-second budget is an example, not an institutional requirement. Choose a budget appropriate to measured workloads. The planner validates report shape and source/image identity, not cryptographic attestation. Do not activate structured modes on official examinations based on these functional smoke checks alone.
+
+Separate optional Redis gate (configured test Redis endpoint, not application keys): install `Backend/requirements-judge-redis.txt`, set `QUIZ_JUDGE_REDIS_URL` privately, run `scripts/test_rc1d_redis_native.py` and `scripts/test_rc2a_redis_native.py` with unique report paths. Six independent spawned processes contend on a random temporary namespace in the new test; checks rate=3, concurrent capacity=2 and released leases. Neither gate installs Redis or modifies live settings. Native Redis verification not performed in this environment.
+
+## Remaining acceptance and security gaps
+
+Windows bounded transport, native Ruby and modified structured grading, the 15-scenario native smoke gate and three-language batch/isolated timing study, Redis process contention, Oracle audit write/rollback and multi-session transactions, live UI workflows and hostile-code penetration testing all remain pending. Same-process arbitrary Python/Ruby can alter its own process; no claim of comprehensive sandbox security. Existing images and schema are unchanged. All changes are cumulative and new modes remain off by default.

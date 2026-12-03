@@ -29,5 +29,10 @@ class OracleGrades:
         FROM {t('ENROLLMENT')} e JOIN {t('COURSE_OFFERING')} o ON o.OFFERING_ID=e.OFFERING_ID JOIN {t('COURSE')} c ON c.COURSE_ID=o.COURSE_ID LEFT JOIN {t('COURSE_GRADE')} g ON g.ENROLLMENT_ID=e.ENROLLMENT_ID LEFT JOIN {t('EDU73_PUBLICATION')} p ON p.ENROLLMENT_ID=e.ENROLLMENT_ID WHERE e.ENROLLMENT_ID=?)
         SELECT i.*,(SELECT COUNT(*) FROM {t('GRADE_SCALE')} g WHERE i.CALCULATED_PERCENT BETWEEN g.MIN_PERCENTAGE AND g.MAX_PERCENTAGE) AS BAND_COUNT,
         (SELECT MIN(g.GRADE_CODE) FROM {t('GRADE_SCALE')} g WHERE i.CALCULATED_PERCENT BETWEEN g.MIN_PERCENTAGE AND g.MAX_PERCENTAGE) AS PROPOSED_GRADE FROM inventory i""",(eid,))
+    def lock_enrollment(self,eid):
+        return fetch_one(f"SELECT ENROLLMENT_ID FROM {t('ENROLLMENT')} WHERE ENROLLMENT_ID=? FOR UPDATE",(eid,))
+    def reconciliation(self,user,offering,eid):
+        from .reconciliation import reconcile
+        return reconcile(user,offering,enrollment_id=eid)['students'][0]
     def change_lock(self,term,rev,state,actor,reason):execute_procedure(t('PR_E73_LOCK'),(term,rev,state,actor,reason))
     def approve(self,eid,percent,grade,actor,reason):execute_procedure(t('PR_E73_PUBLISH'),(eid,percent,grade,actor,reason))

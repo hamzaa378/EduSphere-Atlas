@@ -185,6 +185,11 @@ onBeforeUnmount(()=>{disposed=true;loadGeneration++})
       <progress :value="data.completed_lessons" :max="Math.max(1,data.total_lessons)" style="width:100%" :aria-label="`Completed ${data.completed_lessons} of ${data.total_lessons} lessons`" />
       <p v-if="recommendedLesson" class="help" aria-live="polite"><strong>Continue next:</strong> {{recommendedLesson.moduleTitle}} → {{recommendedLesson.lessonTitle}}. Find it below to resume your work.</p>
       <p v-else-if="!data.modules_truncated&&!data.lessons_truncated&&data.total_lessons && data.completed_lessons===data.total_lessons" class="help">All currently visible lessons are complete.</p>
+      <div v-if="data.progress_details" aria-label="Module completion breakdown">
+        <p class="help">{{data.progress_details.accessible_completed}} / {{data.progress_details.accessible_lessons}} currently accessible lessons · {{data.progress_details.module_counts.complete}} complete modules · {{data.progress_details.module_counts.locked}} locked modules</p>
+        <p v-if="data.progress_details.next_lessons.length"><strong>Suggested next lessons</strong></p><ol><li v-for="lesson in data.progress_details.next_lessons" :key="lesson.lesson_id">{{lesson.title}}</li></ol>
+        <p v-if="data.progress_details.partial" class="help">Partial path: completion cannot be certified.</p>
+      </div>
       <p class="help">Completion is based on lessons you mark complete, not proof of assessment mastery. Your target is a planning goal, not tracked study time.</p>
     </div>
     <div v-if="instructor && report" class="card" style="padding:18px;margin-bottom:16px">

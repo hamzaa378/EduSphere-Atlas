@@ -51,15 +51,15 @@ def update_last_login(user_id: int):
 
 
 def set_password_hash(user_id: int, password_hash: str):
+    from database.connection import oracle_transaction
+    from .auth_sessions import lock_account, _revoke_all_locked, SessionRejected
+    from core.security_events import security_event
     table = object_name("LMS_USER")
-    execute(
-        f"""
-        UPDATE {table}
-        SET Password_Hash = ?
-        WHERE User_ID = ?
-        """,
-        (password_hash, user_id),
-    )
+    with oracle_transaction():
+        if not lock_account(user_id):raise SessionRejected('Account unavailable.')
+        execute(f"UPDATE {table} SET Password_Hash = ? WHERE User_ID = ?",(password_hash,user_id))
+        _revoke_all_locked(user_id)
+    security_event('password_changed')
 
 
 def log_activity(user_id: int, activity_type: str, description=None, ip_address=None):
@@ -77,7 +77,7 @@ def get_student_id_by_user_id(user_id: int):
         f"""
         SELECT Student_ID
         FROM {student_t}
-        WHERE User_ID = ?
+        WHERE User_ID = ? AND STUDENT_STATUS IN ('ACTIVE','GRADUATED')
         """,
         (user_id,),
     )

@@ -63,6 +63,8 @@ class FakeSessionDB:
 
     def fetch_one(self, sql, params=()):
         self.sql.append(sql)
+        if 'SELECT USER_ID, ROLE, ACCOUNT_STATUS, PASSWORD_HASH' in sql.upper():
+            return dict(user_id=params[0], role='STUDENT', account_status='ACTIVE', password_hash='verified')
         sid, uid = params
         row = self.rows.get(sid)
         if not row or row['user_id'] != uid or row['revoked_at'] or not row['expires']:
@@ -108,6 +110,9 @@ class AuthenticationSessionTests(unittest.TestCase):
         fake_pkg.__path__ = []
         sys.modules['phase27_fake'] = fake_pkg
         sys.modules['phase27_fake.tokens'] = tokens
+        fake_security=types.ModuleType('phase27_fake.shared_security')
+        fake_security.mfa_claim_valid=lambda user,claims:True
+        sys.modules['phase27_fake.shared_security']=fake_security
         spec.loader.exec_module(sessions)
         cls.sessions = sessions
 
@@ -120,12 +125,13 @@ class AuthenticationSessionTests(unittest.TestCase):
                 sys.modules[name] = original
         sys.modules.pop('phase27_fake', None)
         sys.modules.pop('phase27_fake.tokens', None)
+        sys.modules.pop('phase27_fake.shared_security', None)
 
     def setUp(self):
         self.db.rows.clear()
         self.db.sql.clear()
         self.db.commits = 0
-        self.user = {'user_id': 17, 'username': 'learner', 'role': 'STUDENT'}
+        self.user = {'user_id': 17, 'username': 'learner', 'role': 'STUDENT', 'password_hash':'verified'}
 
     def test_new_session_tokens_are_unique_and_only_digests_are_persisted(self):
         first = self.sessions.start_session(self.user)

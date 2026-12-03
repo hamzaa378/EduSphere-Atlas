@@ -4,7 +4,9 @@ from .views import DeadlineScheduleView, OfferingAnalyticsView, OfferingIntegrit
 from .views import ResourceLibraryView, HistoricalTasksView, AssessmentReportView, ProgrammingReportView, PrivatePracticeHistoryView
 
 from .phase67_views import Bookmark,BookmarkCapability
+from .views import PrivateVerdictHistoryView
 urlpatterns = [
+    path("offerings/<int:offering_id>/private-verdict-history/", PrivateVerdictHistoryView.as_view()),
     path("offerings/<int:offering_id>/private-practice-history/", PrivatePracticeHistoryView.as_view(), name="insights-private-practice-history"),
     path("offerings/<int:offering_id>/programming-report/", ProgrammingReportView.as_view(), name="insights-programming-report"),
     path("offerings/<int:offering_id>/assessment-report/", AssessmentReportView.as_view(), name="insights-assessment-report"),

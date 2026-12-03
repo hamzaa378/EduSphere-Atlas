@@ -1,0 +1,2915 @@
+[
+  {
+    "route": "api/academic-suite/amendments/",
+    "method": "GET",
+    "view": "GradeAmendmentQueue",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/amendments/<int:request_id>/decide/",
+    "method": "POST",
+    "view": "GradeAmendmentDecision",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/assessment-drafts/<int:draft_id>/",
+    "method": "GET",
+    "view": "AssessmentDraftDetail",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/academic-suite/assessment-drafts/<int:draft_id>/",
+    "method": "PUT",
+    "view": "AssessmentDraftDetail",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/academic-suite/assignments/<int:assignment_id>/deadline-extension/",
+    "method": "GET",
+    "view": "DeadlineExtension",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/assignments/<int:assignment_id>/deadline-extension/",
+    "method": "POST",
+    "view": "DeadlineExtension",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/assignments/<int:assignment_id>/receipt/",
+    "method": "GET",
+    "view": "AssignmentRecoveryReceipt",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/academic-suite/assignments/<int:assignment_id>/students/<int:student_id>/extension-history/",
+    "method": "GET",
+    "view": "ExtensionHistory",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/assignments/<int:assignment_id>/students/<int:student_id>/extension/",
+    "method": "GET",
+    "view": "Extension",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/assignments/<int:assignment_id>/students/<int:student_id>/extension/",
+    "method": "POST",
+    "view": "Extension",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/assignments/<int:assignment_id>/submissions/<int:submission_id>/late-penalty-preview/",
+    "method": "POST",
+    "view": "LatePenaltyPreview",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/capabilities/",
+    "method": "GET",
+    "view": "UniversityCapabilities",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/certification/capability/",
+    "method": "GET",
+    "view": "CertificationCapability",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/certification/mine/",
+    "method": "GET",
+    "view": "MyCertificate",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/certification/programs/<int:program_id>/cohort/",
+    "method": "GET",
+    "view": "Cohort",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/certification/programs/<int:program_id>/cohort/",
+    "method": "POST",
+    "view": "Cohort",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/certification/students/<int:student_id>/",
+    "method": "GET",
+    "view": "Certificate",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/certification/students/<int:student_id>/",
+    "method": "POST",
+    "view": "Certificate",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/certification/students/<int:student_id>/preview/",
+    "method": "GET",
+    "view": "CertificatePreview",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/certification/students/<int:student_id>/revoke/",
+    "method": "POST",
+    "view": "CertificateRevoke",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/evidence-capability/",
+    "method": "GET",
+    "view": "EvidenceCapability",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/exams/<int:exam_id>/accommodation-preview/",
+    "method": "POST",
+    "view": "AccommodationPreview",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/final-workflows/assignments/<int:assignment_id>/students/<int:student_id>/revoke-extension/",
+    "method": "POST",
+    "view": "ExtensionRevoke",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/final-workflows/capability/",
+    "method": "GET",
+    "view": "Capability",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/final-workflows/enrollments/<int:enrollment_id>/attendance-case/",
+    "method": "GET",
+    "view": "AttendanceCase",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/final-workflows/enrollments/<int:enrollment_id>/attendance-case/",
+    "method": "POST",
+    "view": "AttendanceCase",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/final-workflows/programs/<int:program_id>/semesters/<int:semester_id>/snapshots/",
+    "method": "GET",
+    "view": "Snapshots",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/final-workflows/programs/<int:program_id>/semesters/<int:semester_id>/snapshots/",
+    "method": "POST",
+    "view": "Snapshots",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/final-workflows/programs/<int:program_id>/semesters/<int:semester_id>/snapshots/<int:revision>/",
+    "method": "GET",
+    "view": "Snapshot",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/final-workflows/research/<int:student_id>/<int:semester_id>/<int:number>/<int:version>/attachment/",
+    "method": "GET",
+    "view": "Attachment",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/final-workflows/research/<int:student_id>/<int:semester_id>/<int:number>/<int:version>/attachment/",
+    "method": "POST",
+    "view": "Attachment",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/final-workflows/research/<int:student_id>/<int:semester_id>/<int:number>/<int:version>/attachment/download/",
+    "method": "GET",
+    "view": "AttachmentDownload",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/grade-governance/capability/",
+    "method": "GET",
+    "view": "Capability",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/grade-governance/enrollments/<int:enrollment_id>/",
+    "method": "GET",
+    "view": "Publication",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/grade-governance/enrollments/<int:enrollment_id>/",
+    "method": "POST",
+    "view": "Publication",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/grade-governance/semesters/<int:semester_id>/",
+    "method": "GET",
+    "view": "SemesterLock",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/grade-governance/semesters/<int:semester_id>/",
+    "method": "POST",
+    "view": "SemesterLock",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/grading/workload/",
+    "method": "GET",
+    "view": "InstructorGradingWorkload",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/academic-suite/institutional-capability/",
+    "method": "GET",
+    "view": "Capability",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/marks/<int:mark_id>/amendments/",
+    "method": "POST",
+    "view": "GradeAmendmentRequest",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/academic-suite/offerings/<int:offering_id>/assessment-drafts/",
+    "method": "GET",
+    "view": "AssessmentDraftList",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/academic-suite/offerings/<int:offering_id>/assessment-drafts/",
+    "method": "POST",
+    "view": "AssessmentDraftList",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/academic-suite/offerings/<int:offering_id>/assessment-governance/",
+    "method": "GET",
+    "view": "AssessmentGovernance",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/offerings/<int:offering_id>/attainment-preview/",
+    "method": "POST",
+    "view": "AttainmentPreview",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/offerings/<int:offering_id>/grade-moderation/",
+    "method": "GET",
+    "view": "GradeModeration",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/offerings/<int:offering_id>/gradebook/",
+    "method": "GET",
+    "view": "CourseGradebook",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/offerings/<int:offering_id>/outcome-plan/",
+    "method": "GET",
+    "view": "OfferingPlan",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/offerings/<int:offering_id>/outcome-plan/",
+    "method": "PUT",
+    "view": "OfferingPlan",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/offerings/<int:offering_id>/reconciliation/",
+    "method": "GET",
+    "view": "CourseReconciliation",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/offerings/<int:offering_id>/saved-attainment/",
+    "method": "GET",
+    "view": "SavedAttainment",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/offerings/<int:offering_id>/teaching-blueprint/",
+    "method": "GET",
+    "view": "InstructorTeachingBlueprint",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/academic-suite/offerings/<int:target_id>/reuse-components/",
+    "method": "POST",
+    "view": "CourseTemplateReuse",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/academic-suite/official-groups/<int:team_id>/",
+    "method": "GET",
+    "view": "OfficialGroup",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/official-groups/<int:team_id>/consent/",
+    "method": "POST",
+    "view": "OfficialGroupConsent",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/official-groups/<int:team_id>/proposal/",
+    "method": "POST",
+    "view": "OfficialGroupProposal",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/official-groups/offerings/<int:offering_id>/",
+    "method": "GET",
+    "view": "OfficialGroups",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/official-groups/offerings/<int:offering_id>/",
+    "method": "POST",
+    "view": "OfficialGroups",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/programs/<int:program_id>/outcome-plan/",
+    "method": "GET",
+    "view": "ProgramPlan",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/programs/<int:program_id>/outcome-plan/",
+    "method": "PUT",
+    "view": "ProgramPlan",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/programs/<int:program_id>/progress-policy-history/",
+    "method": "GET",
+    "view": "PolicyHistory",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/programs/<int:program_id>/progress-policy/",
+    "method": "GET",
+    "view": "Policy",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/programs/<int:program_id>/progress-policy/",
+    "method": "PUT",
+    "view": "Policy",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/programs/<int:program_id>/semesters/<int:semester_id>/outcome-report/",
+    "method": "POST",
+    "view": "ProgramOutcomeReport",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/quiz-attempts/<int:attempt_id>/receipt/",
+    "method": "GET",
+    "view": "QuizRecoveryReceipt",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/academic-suite/recovery-options/",
+    "method": "GET",
+    "view": "RecoveryOptions",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/academic-suite/research-projects/",
+    "method": "POST",
+    "view": "ResearchCreate",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/research-projects/<int:student_id>/<int:semester_id>/",
+    "method": "GET",
+    "view": "ResearchDetail",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/research-projects/<int:student_id>/<int:semester_id>/complete/",
+    "method": "POST",
+    "view": "ResearchComplete",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/research-projects/<int:student_id>/<int:semester_id>/evidence-portfolio/",
+    "method": "GET",
+    "view": "EvidencePortfolio",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/research-projects/<int:student_id>/<int:semester_id>/milestones/<int:number>/evidence/",
+    "method": "GET",
+    "view": "Evidence",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/research-projects/<int:student_id>/<int:semester_id>/milestones/<int:number>/evidence/",
+    "method": "POST",
+    "view": "Evidence",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/research-projects/<int:student_id>/<int:semester_id>/milestones/<int:number>/evidence/review/",
+    "method": "POST",
+    "view": "EvidenceReview",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/research-projects/<int:student_id>/<int:semester_id>/milestones/<int:number>/review/",
+    "method": "POST",
+    "view": "ResearchReview",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/research-projects/<int:student_id>/<int:semester_id>/reassign/",
+    "method": "POST",
+    "view": "ResearchReassign",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/research-projects/inventory/",
+    "method": "GET",
+    "view": "ResearchInventory",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/semesters/<int:semester_id>/closure-readiness/",
+    "method": "GET",
+    "view": "ClosureReadiness",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/semesters/<int:semester_id>/duplicate-review/",
+    "method": "GET",
+    "view": "DuplicateReview",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/semesters/<int:semester_id>/duplicate-review/",
+    "method": "POST",
+    "view": "DuplicateReview",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/semesters/<int:semester_id>/exam-conflicts/",
+    "method": "GET",
+    "view": "ExamConflicts",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/semesters/<int:semester_id>/integrity-review/",
+    "method": "GET",
+    "view": "IntegrityReview",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/semesters/<int:semester_id>/legacy-waitlist-review/",
+    "method": "GET",
+    "view": "LegacyWaitlistReview",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/semesters/<int:semester_id>/published-grades.csv",
+    "method": "GET",
+    "view": "RegistrarExport",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/semesters/<int:semester_id>/research-projects/",
+    "method": "GET",
+    "view": "ResearchProjects",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/student-services/my-configured-progress/",
+    "method": "GET",
+    "view": "MyProgress",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/student-services/my-hold/<int:semester_id>/",
+    "method": "GET",
+    "view": "MyHold",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/student-services/my-progress-preview/",
+    "method": "POST",
+    "view": "MyProgressPreview",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/student-services/my-record/",
+    "method": "GET",
+    "view": "MyAcademicRecord",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/student-services/students/<int:student_id>/configured-progress/",
+    "method": "GET",
+    "view": "StudentProgress",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/student-services/students/<int:student_id>/hold/<int:semester_id>/",
+    "method": "GET",
+    "view": "AdminHold",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/student-services/students/<int:student_id>/hold/<int:semester_id>/",
+    "method": "PUT",
+    "view": "AdminHold",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/student-services/students/<int:student_id>/progress-preview/",
+    "method": "POST",
+    "view": "AdminProgressPreview",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/student-services/students/<int:student_id>/record/",
+    "method": "GET",
+    "view": "AdminAcademicRecord",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/audit/",
+    "method": "GET",
+    "view": "AdminAuditView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/directory/",
+    "method": "GET",
+    "view": "AdminDirectoryView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/enrollment-batches/commit/",
+    "method": "POST",
+    "view": "EnrollmentBatchCommitView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/enrollment-batches/preview/",
+    "method": "POST",
+    "view": "EnrollmentBatchPreviewView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/enrollment-roster/commit/",
+    "method": "POST",
+    "view": "RosterCommitView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/enrollment-roster/preview/",
+    "method": "POST",
+    "view": "RosterPreviewView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/instructors/",
+    "method": "GET",
+    "view": "AdminInstructorAccountsView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/instructors/",
+    "method": "POST",
+    "view": "AdminInstructorAccountsView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/master/<str:kind>/",
+    "method": "POST",
+    "view": "MasterDataCollectionView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/master/<str:kind>/<int:record_id>/",
+    "method": "PUT",
+    "view": "MasterDataDetailView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/offerings/",
+    "method": "POST",
+    "view": "AdminOfferingCreateView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/offerings/<int:offering_id>/grading-scheme/",
+    "method": "GET",
+    "view": "AdminGradingSchemeView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/offerings/<int:offering_id>/grading-scheme/",
+    "method": "PUT",
+    "view": "AdminGradingSchemeView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/offerings/<int:offering_id>/instructors/",
+    "method": "GET",
+    "view": "AdminOfferingInstructorView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/offerings/<int:offering_id>/instructors/",
+    "method": "PUT",
+    "view": "AdminOfferingInstructorView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/offerings/<int:offering_id>/students/<int:student_id>/registration-eligibility/",
+    "method": "GET",
+    "view": "AdminEligibilityView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/offerings/<int:offering_id>/waitlist/",
+    "method": "DELETE",
+    "view": "AdminQueueView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/offerings/<int:offering_id>/waitlist/",
+    "method": "GET",
+    "view": "AdminQueueView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/offerings/<int:offering_id>/waitlist/",
+    "method": "POST",
+    "view": "AdminQueueView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/offerings/<int:offering_id>/waitlist/allocate/",
+    "method": "POST",
+    "view": "AdminQueueAllocationView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/operations/",
+    "method": "GET",
+    "view": "AdminOperationsView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/report-students-paged/",
+    "method": "GET",
+    "view": "AdminReportStudentsPagedView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/report-students/",
+    "method": "GET",
+    "view": "AdminReportStudentsView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/section-transfer/commit/",
+    "method": "POST",
+    "view": "SectionTransferCommit",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/section-transfer/preview/",
+    "method": "POST",
+    "view": "SectionTransferPreview",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/semester-planner/",
+    "method": "GET",
+    "view": "AdminSemesterPlannerView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/semester-rollover/commit/",
+    "method": "POST",
+    "view": "RolloverCommitView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/semester-rollover/preview/",
+    "method": "POST",
+    "view": "RolloverPreviewView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/semester/<int:semester_id>/assessment-readiness/",
+    "method": "GET",
+    "view": "AdminTermReadinessView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/semester/<int:semester_id>/portfolio/",
+    "method": "GET",
+    "view": "AdminSemesterPortfolioView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/semester/<int:semester_id>/registration-demand/",
+    "method": "GET",
+    "view": "RegistrationDemandView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/semester/<int:semester_id>/registration-policy/",
+    "method": "GET",
+    "view": "PersistentPolicyView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/semester/<int:semester_id>/registration-policy/",
+    "method": "PUT",
+    "view": "PersistentPolicyView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/semester/<int:semester_id>/registration-window/",
+    "method": "GET",
+    "view": "RegistrationWindowView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/semester/<int:semester_id>/registration-window/",
+    "method": "PUT",
+    "view": "RegistrationWindowView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/semester/<int:semester_id>/student-clash-preview/",
+    "method": "POST",
+    "view": "AdminStudentClashPreview",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/students/",
+    "method": "GET",
+    "view": "AdminStudentAccountsView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/students/",
+    "method": "POST",
+    "view": "AdminStudentAccountsView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/manage/students/<int:student_id>/approve/",
+    "method": "POST",
+    "view": "StudentApprovalView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/admin/summary/",
+    "method": "GET",
+    "view": "AdminSummaryView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/announcements/",
+    "method": "GET",
+    "view": "AnnouncementListView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/announcements/<int:announcement_id>/",
+    "method": "GET",
+    "view": "AnnouncementDetailView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/announcements/create/",
+    "method": "POST",
+    "view": "AnnouncementCreateView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/assignments/",
+    "method": "GET",
+    "view": "AssignmentListView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/coding-config/",
+    "method": "GET",
+    "view": "AssignmentCodingConfigView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/coding-config/",
+    "method": "PUT",
+    "view": "AssignmentCodingConfigView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/compare/<int:first>/<int:second>/",
+    "method": "GET",
+    "view": "AssignmentVersionComparisonView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/feedback/bulk/",
+    "method": "POST",
+    "view": "AssignmentBulkFeedbackView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/feedback/import/",
+    "method": "POST",
+    "view": "AssignmentImportCSVView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/judge/preflight/",
+    "method": "POST",
+    "view": "AssignmentReferencePreflightView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/languages/",
+    "method": "GET",
+    "view": "AssignmentLanguagesView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/public-samples/",
+    "method": "GET",
+    "view": "AssignmentPublicSamplesView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/reuse-preview/",
+    "method": "GET",
+    "view": "AssignmentReusePreviewView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/review.csv",
+    "method": "GET",
+    "view": "AssignmentReviewCSVView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/review/",
+    "method": "GET",
+    "view": "InstructorSubmissionListView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/rubric/",
+    "method": "GET",
+    "view": "AssignmentRubricView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/rubric/",
+    "method": "PUT",
+    "view": "AssignmentRubricView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/run/",
+    "method": "POST",
+    "view": "AssignmentCustomRunView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/submissions/",
+    "method": "GET",
+    "view": "StudentSubmissionListView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/submissions/<int:submission_id>/content/",
+    "method": "GET",
+    "view": "AssignmentSubmissionContentView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/submissions/<int:submission_id>/feedback/",
+    "method": "PATCH",
+    "view": "AssignmentSubmissionFeedbackView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/submissions/<int:submission_id>/rubric-grade/",
+    "method": "PATCH",
+    "view": "AssignmentRubricGradeView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/<int:assignment_id>/submit/",
+    "method": "POST",
+    "view": "AssignmentSubmissionView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/assignments/create/",
+    "method": "POST",
+    "view": "AssignmentCreateView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/assignments/offering/<int:offering_id>/insights/",
+    "method": "GET",
+    "view": "AssignmentInsightsView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/attendance/my/",
+    "method": "GET",
+    "view": "MyAttendanceView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/attendance/my/<int:offering_id>/",
+    "method": "GET",
+    "view": "MyOfferingAttendanceView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/attendance/my/semester-view/",
+    "method": "GET",
+    "view": "MySemesterAttendanceView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/attendance/record/",
+    "method": "POST",
+    "view": "RecordAttendanceView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/attendance/review/<int:offering_id>/",
+    "method": "GET",
+    "view": "AttendanceReviewView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/attendance/semesters/<int:semester_id>/triage/",
+    "method": "POST",
+    "view": "SemesterAttendanceTriage",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/attendance/sessions/",
+    "method": "POST",
+    "view": "SessionCreateView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/attendance/sessions/<int:offering_id>/",
+    "method": "GET",
+    "view": "SessionListView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/auth/login/",
+    "method": "POST",
+    "view": "LoginView",
+    "allowed": [
+      "ANONYMOUS",
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN",
+      "UNKNOWN"
+    ]
+  },
+  {
+    "route": "api/auth/logout-all/",
+    "method": "POST",
+    "view": "LogoutAllView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/auth/logout/",
+    "method": "POST",
+    "view": "LogoutView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/auth/me/",
+    "method": "GET",
+    "view": "MeView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/auth/public-programs/",
+    "method": "GET",
+    "view": "PublicProgramListView",
+    "allowed": [
+      "ANONYMOUS",
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN",
+      "UNKNOWN"
+    ]
+  },
+  {
+    "route": "api/auth/refresh/",
+    "method": "POST",
+    "view": "RefreshView",
+    "allowed": [
+      "ANONYMOUS",
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN",
+      "UNKNOWN"
+    ]
+  },
+  {
+    "route": "api/auth/security-summary/",
+    "method": "GET",
+    "view": "SecuritySummaryView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/auth/sessions/",
+    "method": "GET",
+    "view": "SessionsView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/auth/sessions/<uuid:sid>/revoke/",
+    "method": "POST",
+    "view": "SessionRevokeView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/auth/signup/",
+    "method": "POST",
+    "view": "StudentSignupView",
+    "allowed": [
+      "ANONYMOUS",
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN",
+      "UNKNOWN"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/",
+    "method": "GET",
+    "view": "CommunityView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/assigned-reviews/",
+    "method": "GET",
+    "view": "AssignedReviewListView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/assigned-reviews/<int:review_id>/action/",
+    "method": "POST",
+    "view": "AssignedReviewActionView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/assigned-reviews/create/",
+    "method": "POST",
+    "view": "AssignedReviewCreateView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/posts/",
+    "method": "POST",
+    "view": "PostsView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/study-items/",
+    "method": "POST",
+    "view": "StudyItemsView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/teams/",
+    "method": "POST",
+    "view": "TeamsView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/topic-search/",
+    "method": "GET",
+    "view": "TopicSearchView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/topics/",
+    "method": "GET",
+    "view": "TopicPageView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/topics/<int:post_id>/read/",
+    "method": "POST",
+    "view": "TopicReadView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/topics/<int:post_id>/replies/",
+    "method": "GET",
+    "view": "ThreadPageView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/collaboration/posts/<int:post_id>/status/",
+    "method": "PATCH",
+    "view": "PostStatusView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/collaboration/study-items/<int:item_id>/",
+    "method": "DELETE",
+    "view": "StudyItemDetailView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/collaboration/study-items/<int:item_id>/",
+    "method": "PUT",
+    "view": "StudyItemDetailView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/collaboration/teams/<int:team_id>/",
+    "method": "GET",
+    "view": "TeamDetailView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/collaboration/teams/<int:team_id>/archive/",
+    "method": "POST",
+    "view": "TeamArchiveView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/collaboration/teams/<int:team_id>/members/",
+    "method": "DELETE",
+    "view": "TeamMemberView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/collaboration/teams/<int:team_id>/members/",
+    "method": "POST",
+    "view": "TeamMemberView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/collaboration/teams/<int:team_id>/members/<int:student_id>/",
+    "method": "DELETE",
+    "view": "TeamMemberView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/collaboration/teams/<int:team_id>/members/<int:student_id>/",
+    "method": "POST",
+    "view": "TeamMemberView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/collaboration/teams/<int:team_id>/revisions/",
+    "method": "POST",
+    "view": "TeamRevisionView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/collaboration/teams/<int:team_id>/revisions/<int:revision_id>/review/",
+    "method": "PATCH",
+    "view": "TeamReviewView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/courses/",
+    "method": "GET",
+    "view": "CourseListView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/db-health/",
+    "method": "GET",
+    "view": "DatabaseHealthView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/enrollment-bundles/commit/",
+    "method": "POST",
+    "view": "BundleCommitView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/enrollment-bundles/preview/",
+    "method": "POST",
+    "view": "BundlePreviewView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/enrollments/",
+    "method": "POST",
+    "view": "EnrollmentCreateView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/enrollments/<int:offering_id>/drop/",
+    "method": "POST",
+    "view": "EnrollmentDropView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/enrollments/my/",
+    "method": "GET",
+    "view": "MyEnrollmentView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/exams/",
+    "method": "GET",
+    "view": "ExamOfferingListView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/exams/<int:exam_id>/",
+    "method": "GET",
+    "view": "ExamDetailView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/exams/my/upcoming/",
+    "method": "GET",
+    "view": "MyUpcomingExamsView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/exams/schedule/",
+    "method": "POST",
+    "view": "ExamScheduleCreateView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/gpa/my/",
+    "method": "GET",
+    "view": "MyGPASummaryView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/gpa/my/semester/<int:semester_id>/",
+    "method": "GET",
+    "view": "MySemesterGPAView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/gpa/student/<int:student_id>/",
+    "method": "GET",
+    "view": "AdminStudentGPASummaryView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/gpa/student/<int:student_id>/semester/<int:semester_id>/",
+    "method": "GET",
+    "view": "AdminStudentSemesterGPAView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/grade-appeals/<int:appeal_id>/",
+    "method": "GET",
+    "view": "AppealDetail",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/grade-appeals/<int:appeal_id>/decision/",
+    "method": "PATCH",
+    "view": "AppealDecision",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/grade-appeals/<int:appeal_id>/withdraw/",
+    "method": "POST",
+    "view": "AppealWithdraw",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/grade-appeals/mine/",
+    "method": "GET",
+    "view": "MyAppeals",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/grade-appeals/mine/",
+    "method": "POST",
+    "view": "MyAppeals",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/grade-appeals/quiz/<int:quiz_id>/",
+    "method": "GET",
+    "view": "StaffQuizAppeals",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/grades/publish/",
+    "method": "POST",
+    "view": "PublishGradeView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/health/",
+    "method": "GET",
+    "view": "HealthView",
+    "allowed": [
+      "ANONYMOUS",
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN",
+      "UNKNOWN"
+    ]
+  },
+  {
+    "route": "api/insights/bookmark-capability/",
+    "method": "GET",
+    "view": "BookmarkCapability",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/insights/historical-tasks/",
+    "method": "GET",
+    "view": "HistoricalTasksView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/insights/offerings/<int:offering_id>/",
+    "method": "GET",
+    "view": "OfferingAnalyticsView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/insights/offerings/<int:offering_id>/assessment-report/",
+    "method": "GET",
+    "view": "AssessmentReportView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/insights/offerings/<int:offering_id>/integrity/",
+    "method": "GET",
+    "view": "OfferingIntegrityView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/insights/offerings/<int:offering_id>/private-practice-history/",
+    "method": "GET",
+    "view": "PrivatePracticeHistoryView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/insights/offerings/<int:offering_id>/private-verdict-history/",
+    "method": "GET",
+    "view": "PrivateVerdictHistoryView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/insights/offerings/<int:offering_id>/programming-report/",
+    "method": "GET",
+    "view": "ProgrammingReportView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/insights/offerings/<int:offering_id>/topic-trajectory/",
+    "method": "GET",
+    "view": "OfferingTopicTrajectoryView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/insights/offerings/<int:offering_id>/topics/",
+    "method": "GET",
+    "view": "OfferingTopicMasteryView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/insights/offerings/<int:offering_id>/trends/",
+    "method": "GET",
+    "view": "OfferingLearningTrendsView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/insights/practice/recommendations/",
+    "method": "GET",
+    "view": "PracticeRecommendationsView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/insights/reminders/preferences/",
+    "method": "GET",
+    "view": "DeadlineReminderPreferencesView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/insights/reminders/preferences/",
+    "method": "PATCH",
+    "view": "DeadlineReminderPreferencesView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/insights/resources/",
+    "method": "GET",
+    "view": "ResourceLibraryView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/insights/resources/<int:material_id>/bookmark/",
+    "method": "GET",
+    "view": "Bookmark",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/insights/resources/<int:material_id>/bookmark/",
+    "method": "PUT",
+    "view": "Bookmark",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/insights/schedule/",
+    "method": "GET",
+    "view": "DeadlineScheduleView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/instructor/offerings/",
+    "method": "GET",
+    "view": "InstructorOfferingsView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/instructor/offerings/<int:offering_id>/roster/",
+    "method": "GET",
+    "view": "InstructorOfferingRosterView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/learning/lessons/<int:lesson_id>/",
+    "method": "PATCH",
+    "view": "LessonDetailView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/learning/lessons/<int:lesson_id>/completion/",
+    "method": "PUT",
+    "view": "LessonCompletionView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/learning/lessons/<int:lesson_id>/copy/",
+    "method": "POST",
+    "view": "CopyLessonView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/learning/modules/<int:module_id>/",
+    "method": "PATCH",
+    "view": "ModuleDetailView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/learning/modules/<int:module_id>/clone/",
+    "method": "POST",
+    "view": "ModuleCloneView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/learning/modules/<int:module_id>/lesson-order/",
+    "method": "PUT",
+    "view": "LessonOrderView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/learning/modules/<int:module_id>/lessons/",
+    "method": "POST",
+    "view": "LessonCreateView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/learning/modules/<int:module_id>/lessons/bulk/",
+    "method": "POST",
+    "view": "BulkLessonCreateView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/learning/notifications/",
+    "method": "GET",
+    "view": "NotificationInboxView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/learning/notifications/<int:notification_id>/read/",
+    "method": "PATCH",
+    "view": "NotificationReadView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/learning/notifications/preferences/",
+    "method": "GET",
+    "view": "NotificationPreferenceView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/learning/notifications/preferences/",
+    "method": "PUT",
+    "view": "NotificationPreferenceView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/learning/notifications/read-all/",
+    "method": "POST",
+    "view": "NotificationReadAllView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/learning/offerings/<int:offering_id>/copy-learning-path/",
+    "method": "POST",
+    "view": "LearningPathCopyView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/learning/offerings/<int:offering_id>/delivery-readiness/",
+    "method": "GET",
+    "view": "DeliveryReadinessView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/learning/offerings/<int:offering_id>/goal/",
+    "method": "GET",
+    "view": "StudyGoalView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/learning/offerings/<int:offering_id>/goal/",
+    "method": "PUT",
+    "view": "StudyGoalView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/learning/offerings/<int:offering_id>/import-blueprint/",
+    "method": "POST",
+    "view": "LearningBlueprintImportView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/learning/offerings/<int:offering_id>/modules/",
+    "method": "POST",
+    "view": "ModulesView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/learning/offerings/<int:offering_id>/path/",
+    "method": "GET",
+    "view": "CoursePathView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/learning/offerings/<int:offering_id>/progress-report/",
+    "method": "GET",
+    "view": "LearningProgressReportView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/learning/student/dashboard/",
+    "method": "GET",
+    "view": "LearningDashboardView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/marks/my/",
+    "method": "GET",
+    "view": "StudentMarksView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/marks/my/semester-view/",
+    "method": "GET",
+    "view": "StudentSemesterMarkbookView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/marks/record/",
+    "method": "POST",
+    "view": "RecordMarkView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/materials/",
+    "method": "GET",
+    "view": "MaterialListView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/materials/<int:material_id>/",
+    "method": "GET",
+    "view": "MaterialDetailView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/materials/create/",
+    "method": "POST",
+    "view": "MaterialCreateView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/offerings/",
+    "method": "GET",
+    "view": "OfferingListView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/offerings/<int:offering_id>/",
+    "method": "GET",
+    "view": "OfferingDetailView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/offerings/<int:offering_id>/grading/",
+    "method": "GET",
+    "view": "OfferingGradingView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/offerings/<int:offering_id>/registration-eligibility/",
+    "method": "GET",
+    "view": "StudentEligibilityView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/offerings/<int:offering_id>/waitlist/",
+    "method": "DELETE",
+    "view": "StudentQueueView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/offerings/<int:offering_id>/waitlist/",
+    "method": "GET",
+    "view": "StudentQueueView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/offerings/<int:offering_id>/waitlist/",
+    "method": "POST",
+    "view": "StudentQueueView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/quizzes/",
+    "method": "GET",
+    "view": "QuizListView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/assessment-readiness/",
+    "method": "GET",
+    "view": "QuizAssessmentReadinessView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/attempt/",
+    "method": "POST",
+    "view": "QuizAttemptView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/authoring-layout/",
+    "method": "GET",
+    "view": "QuizAuthoringLayoutView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/content/",
+    "method": "GET",
+    "view": "QuizContentView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/grading/",
+    "method": "GET",
+    "view": "QuizGradingListView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/official-pool/",
+    "method": "POST",
+    "view": "QuizOfficialPoolView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/pending/",
+    "method": "GET",
+    "view": "QuizPendingAttemptView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/pool/",
+    "method": "GET",
+    "view": "QuizQuestionPoolView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/pool/",
+    "method": "PATCH",
+    "view": "QuizQuestionPoolView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/pool/questions/<int:question_id>/",
+    "method": "DELETE",
+    "view": "QuizPoolQuestionView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/questions/<int:question_id>/run/",
+    "method": "POST",
+    "view": "CodingCustomRunView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/questions/batch/",
+    "method": "POST",
+    "view": "QuizBatchAttachView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/randomization/",
+    "method": "PATCH",
+    "view": "QuizRandomizationView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/visibility/",
+    "method": "PATCH",
+    "view": "QuizVisibilityView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/attempt/<int:attempt_id>/grading/",
+    "method": "GET",
+    "view": "QuizGradingDetailView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/attempt/<int:attempt_id>/grading/",
+    "method": "PATCH",
+    "view": "QuizGradingDetailView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/attempt/<int:attempt_id>/grading/release/",
+    "method": "POST",
+    "view": "QuizGradingReleaseView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/attempt/<int:attempt_id>/grading/retry/",
+    "method": "POST",
+    "view": "QuizGradingRetryView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/attempt/<int:attempt_id>/integrity-event/",
+    "method": "POST",
+    "view": "QuizIntegrityEventView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/quizzes/attempt/<int:attempt_id>/integrity-summary/",
+    "method": "GET",
+    "view": "QuizIntegritySummaryView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/attempt/<int:attempt_id>/response/",
+    "method": "POST",
+    "view": "QuizResponseView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/quizzes/attempt/<int:attempt_id>/result/",
+    "method": "GET",
+    "view": "QuizAttemptResultView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/quizzes/attempt/<int:attempt_id>/review/",
+    "method": "GET",
+    "view": "QuizAttemptReviewView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/quizzes/attempt/<int:attempt_id>/submit/",
+    "method": "POST",
+    "view": "QuizSubmitView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/quizzes/attempt/response/option/",
+    "method": "POST",
+    "view": "ResponseOptionView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/quizzes/attempts/my/",
+    "method": "GET",
+    "view": "StudentQuizAttemptsView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/quizzes/create/",
+    "method": "POST",
+    "view": "QuizCreateView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/quizzes/languages/",
+    "method": "GET",
+    "view": "QuizLanguagesView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/",
+    "method": "GET",
+    "view": "QuestionListView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/<int:question_id>/",
+    "method": "GET",
+    "view": "QuestionDetailView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/<int:question_id>/choice-preview/",
+    "method": "POST",
+    "view": "QuestionChoiceVariantPreviewView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/<int:question_id>/choice-variant/",
+    "method": "POST",
+    "view": "QuestionChoiceVariantView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/<int:question_id>/clone/",
+    "method": "POST",
+    "view": "CodingProblemCloneView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/<int:question_id>/coding-config/",
+    "method": "POST",
+    "view": "QuestionCodingConfigView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/<int:question_id>/duplicate/",
+    "method": "POST",
+    "view": "StaticQuestionDuplicateView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/<int:question_id>/judge/preflight/",
+    "method": "POST",
+    "view": "QuestionCodingReferenceView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/<int:question_id>/new-version/",
+    "method": "POST",
+    "view": "CodingProblemVersionView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/<int:question_id>/readiness/",
+    "method": "GET",
+    "view": "QuestionReadinessView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/<int:question_id>/topic/",
+    "method": "POST",
+    "view": "QuestionTopicView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/<int:question_id>/variant-config/",
+    "method": "POST",
+    "view": "QuestionNumericVariantView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/<int:question_id>/variant-preview/",
+    "method": "POST",
+    "view": "QuestionVariantPreviewView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/<int:question_id>/versions/",
+    "method": "GET",
+    "view": "CodingProblemHistoryView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/add/",
+    "method": "POST",
+    "view": "AddQuestionToQuizView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/create/",
+    "method": "POST",
+    "view": "QuestionCreateView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/import/",
+    "method": "POST",
+    "view": "QuestionBulkImportView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/keywords/",
+    "method": "POST",
+    "view": "QuestionKeywordView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/numeric-rule/",
+    "method": "POST",
+    "view": "QuestionNumericRuleView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/options/create/",
+    "method": "POST",
+    "view": "QuestionOptionCreateView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/remove/",
+    "method": "POST",
+    "view": "QuestionRemovalView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/questions/topics/bulk/",
+    "method": "POST",
+    "view": "QuestionBulkTopicsView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/studio/run/",
+    "method": "POST",
+    "view": "StudioScratchRunView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/reports/admin/overview/",
+    "method": "GET",
+    "view": "AdminOverviewReportView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/reports/offering/<int:offering_id>/roster/",
+    "method": "GET",
+    "view": "OfferingRosterReportView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/reports/semesters/",
+    "method": "GET",
+    "view": "SemesterListReportView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/reports/student/<int:student_id>/progress/",
+    "method": "GET",
+    "view": "StudentProgressReportView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/reports/student/<int:student_id>/upcoming-exams/",
+    "method": "GET",
+    "view": "StudentUpcomingExamsReportView",
+    "allowed": [
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/student/dashboard/",
+    "method": "GET",
+    "view": "StudentDashboardView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/version/",
+    "method": "GET",
+    "view": "VersionView",
+    "allowed": [
+      "ANONYMOUS",
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN",
+      "UNKNOWN"
+    ]
+  }
+]

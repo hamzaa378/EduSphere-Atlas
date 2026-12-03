@@ -39,7 +39,7 @@ class AttachmentDownload(ResearchBase):
     def get(self,request,student_id,semester_id,number,version):
         require_enabled();body=w.download_attachment(request.user,student_id,semester_id,number,version,OracleFinal())
         response=HttpResponse(body,content_type='application/octet-stream')
-        response['Content-Disposition']='attachment; filename="research-evidence.pdf"';response['X-Content-Type-Options']='nosniff';response['Cache-Control']='private, no-store';return response
+        response['Content-Disposition']='attachment; filename="research-evidence.pdf"';response['X-Content-Type-Options']='nosniff';response['Cache-Control']='private, no-store';response['Content-Security-Policy']="sandbox; default-src 'none'";return response
 
 class ExtensionRevoke(AdminBase):
     def post(self,request,assignment_id,student_id):

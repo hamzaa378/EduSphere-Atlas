@@ -1,0 +1,33 @@
+name: Atlas dependency advisory scan
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'Backend/requirements*.txt'
+      - 'Frontend/package*.json'
+      - '.github/workflows/security-audit.yml'
+permissions:
+  contents: read
+jobs:
+  python-advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m venv /tmp/atlas-audit-runtime
+      - run: /tmp/atlas-audit-runtime/bin/python -m pip install -r Backend/requirements.txt -r Backend/requirements-judge-redis.txt
+      - run: python -m pip install pip-audit
+      - run: pip-audit --path /tmp/atlas-audit-runtime/lib/python3.12/site-packages --progress-spinner off
+  npm-advisories:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm audit --package-lock-only --ignore-scripts --audit-level=low

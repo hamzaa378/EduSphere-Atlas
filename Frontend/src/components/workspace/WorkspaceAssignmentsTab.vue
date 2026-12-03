@@ -2,6 +2,7 @@
 import StructuredAssessmentWizard from '../StructuredAssessmentWizard.vue'
 import SqlFixtureBuilder from '../SqlFixtureBuilder.vue'
 import VerdictBreakdown from '../VerdictBreakdown.vue'
+import {validateImportedCodingDraft} from '../../utils/importCodingDraft.js'
 import {starterFor,validateStructuredDraft} from '../../utils/structuredDraft.js'
 import { academicId } from '../../utils/lmsNavigation.js'
 import {feedbackChanges,nextCriterionId,rubricScorePreview,reusableRubric,validReviewRevision} from '../../utils/assignmentReviewBatch.js'
@@ -186,7 +187,12 @@ const storedWebProject=computed(()=>decodeWebAssignment(displayedSubmission.valu
 const compilerMessages=computed(()=>parseCompilerDiagnostics(runOutput.value?.stderr))
 const managingCodingAssignment=ref(null),codingUpdateText=ref(''),codingUpdateBusy=ref(false)
 const referenceAssignment=ref(null), referenceLanguage=ref(''), referenceCode=ref(''), referenceLanguages=ref([])
-const referenceResult=ref(null), referenceBusy=ref(false)
+const referenceResult=ref(null), referenceBusy=ref(false), referenceMode=ref('console')
+let referenceTicket=0
+function closeReference(){referenceTicket++;referenceAssignment.value=null;referenceCode.value='';referenceResult.value=null;referenceBusy.value=false;referenceMode.value='console'}
+watch(()=>[props.offeringId,auth.state.user],closeReference,{flush:'sync'})
+watch([referenceCode,referenceLanguage],()=>{referenceResult.value=null},{flush:'sync'})
+onUnmounted(closeReference)
 async function editCodingAssignment(row){
   managingCodingAssignment.value=null;codingUpdateText.value='';codingUpdateBusy.value=true
   try{
@@ -200,7 +206,7 @@ function enableAllExistingCodingLanguages(){
   try{
     const config=JSON.parse(codingUpdateText.value)
     if(!config||!Array.isArray(config.tests))throw new Error('Invalid coding test configuration.')
-    if(config.assessment_mode&&config.assessment_mode!=='console')throw new Error('Structured assessments require Python only.')
+    if(config.assessment_mode&&config.assessment_mode!=='console')throw new Error('Structured assessments require their designated language.')
     config.languages=[...sampleConfig.languages]
     codingUpdateText.value=JSON.stringify(config,null,2)
   }catch(error){toast.error(error.message||'Invalid JSON.')}
@@ -219,20 +225,26 @@ async function saveExistingCodingLanguages(){
 }
 async function openReferencePreflight(row){
   referenceAssignment.value=null;referenceResult.value=null;referenceLanguages.value=[];referenceCode.value=''
+  const ticket=++referenceTicket,epoch=getAuthEpoch(),course=props.offeringId
+  const current=()=>ticket===referenceTicket&&epoch===getAuthEpoch()&&course===props.offeringId
   referenceBusy.value=true
   try{
     const config=await api.assignments.codingConfig(row.assignment_id)
+    if(!current())return
+    referenceMode.value=config?.assessment_mode||'console'
     referenceLanguages.value=Array.isArray(config?.languages)?config.languages:[]
     if(!referenceLanguages.value.length)throw new Error('No languages configured for this assignment.')
     referenceLanguage.value=referenceLanguages.value[0]
     referenceAssignment.value=row
-  }catch(e){toast.error(e.message)}finally{referenceBusy.value=false}
+  }catch(e){if(current())toast.error(e.message)}finally{if(current())referenceBusy.value=false}
 }
 async function checkReference(){
-  if(!referenceAssignment.value||!referenceCode.value.trim())return
+  if(!referenceAssignment.value||!referenceCode.value.trim()||referenceBusy.value)return
+  const ticket=++referenceTicket,epoch=getAuthEpoch(),course=props.offeringId,id=referenceAssignment.value.assignment_id,code=referenceCode.value,language=referenceLanguage.value
+  const scope=()=>ticket===referenceTicket&&epoch===getAuthEpoch()&&course===props.offeringId&&id===referenceAssignment.value?.assignment_id
   referenceBusy.value=true;referenceResult.value=null
-  try{referenceResult.value=await api.assignments.preflightReference(referenceAssignment.value.assignment_id,{language:referenceLanguage.value,code:referenceCode.value})}
-  catch(e){toast.error(e.message)}finally{referenceBusy.value=false}
+  try{const result=await api.assignments.preflightReference(id,{language,code});if(scope()&&referenceCode.value===code&&referenceLanguage.value===language)referenceResult.value=result}
+  catch(e){if(scope())toast.error(e.message)}finally{if(scope())referenceBusy.value=false}
 }
 const rosterByStudentId=computed(()=>new Map(props.roster.map(s=>[String(s.student_id),s])))
 // Phase 14: instructor review triage. Filtering never edits student data or marks.
@@ -324,15 +336,36 @@ function enableAllCodingLanguages(){
   try{
     const config=JSON.parse(codingConfigText.value)
     if(!config||!Array.isArray(config.tests))throw new Error('Keep a valid test-case JSON object first.')
-    if(config.assessment_mode&&config.assessment_mode!=='console')throw new Error('Structured assessments require Python only.')
+    if(config.assessment_mode&&config.assessment_mode!=='console')throw new Error('Structured assessments require their designated language.')
     config.languages=[...sampleConfig.languages]
     codingConfigText.value=JSON.stringify(config,null,2)
     toast.success('All ten judge languages enabled for this new assignment. Existing assignments are unchanged.')
   }catch(error){toast.error(error.message||'Invalid coding configuration JSON.')}
 }
 function downloadConfig(){try{const valid=JSON.parse(codingConfigText.value);const blob=new Blob([JSON.stringify(valid,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='edusphere-coding-tests.json';a.click();URL.revokeObjectURL(url)}catch{toast.error('Test-case JSON must be valid.')}}
-async function importConfig(event){const f=event.target.files?.[0];if(!f)return;if(f.size>128000){toast.error('Test configuration exceeds 128 KB.');return}const epoch=getAuthEpoch(),course=props.offeringId,previous=codingConfigText.value;const value=await f.text();if(epoch===getAuthEpoch()&&course===props.offeringId&&previous===codingConfigText.value)codingConfigText.value=value;event.target.value=''}
+let configImportGeneration=0
+watch(codingConfigText,()=>{configImportGeneration++},{flush:'sync'})
+onUnmounted(()=>{configImportGeneration++})
+async function importConfig(event){
+ const f=event.target.files?.[0];event.target.value='';if(!f||creating.value)return
+ if(f.size>128000){toast.error('Test configuration exceeds 128 KB.');return}
+ const epoch=getAuthEpoch(),course=props.offeringId,scope=authoringScope.value,g=++configImportGeneration
+ const current=()=>epoch===getAuthEpoch()&&course===props.offeringId&&scope===authoringScope.value&&g===configImportGeneration&&!creating.value
+ try{const text=await f.text();if(!current())return;const validated=validateImportedCodingDraft(text);if(!current())return;codingConfigText.value=JSON.stringify(validated,null,2);toast.success('Validated coding configuration loaded into the draft.')}
+ catch(e){if(current())toast.error(e.message||'Unable to read coding configuration.')}
+}
 function applyAssignmentPreset(preset){Object.assign(createForm,{...preset,mode:'PRACTICE',component_id:'',due_date:''})}
+async function reuseAssignment(row){
+  if(creating.value||!props.canCreate||!props.isInstructor)return
+  if(!window.confirm('Replace the current creation draft with a practice-only copy? No assignment will be published.'))return
+  const epoch=getAuthEpoch(),oid=props.offeringId,prior=JSON.stringify(createForm)
+  try{const copy=await api.assignments.reusePreview(row.assignment_id,oid)
+    if(epoch!==getAuthEpoch()||oid!==props.offeringId||prior!==JSON.stringify(createForm)||creating.value)return
+    const {target_offering_id,...fields}=copy
+    if(Number(target_offering_id)!==Number(oid))return
+    applyAssignmentPreset(fields);toast.success('Practice draft copied. Set a new deadline and review before creating.')
+  }catch(e){if(epoch===getAuthEpoch()&&oid===props.offeringId)toast.error(e.message)}
+}
 async function create(){
   creating.value=true
   try{
@@ -481,9 +514,10 @@ async function copyRubricDraft(){
  const g=++rubricGeneration,epoch=getAuthEpoch(),current=()=>g===rubricGeneration&&epoch===getAuthEpoch()
  rubricBusy.value=true
  try{
-  const result=await api.assignments.rubric(source.assignment_id)
-  if(!current())return
-  rubricDraft.value={criteria:reusableRubric(result?.rubric,rubricTargetMax.value)}
+  const target=rubricEditing.value.assignment_id
+  const result=await api.assignments.rubricReusePreview(source.assignment_id,target)
+  if(!current()||rubricEditing.value?.assignment_id!==target||Number(result.target_assignment_id)!==Number(target))return
+  rubricDraft.value={criteria:result.rubric.criteria.map(c=>({...c}))}
   toast.success('Rubric criteria copied into draft. Review before saving.')
  }catch(e){if(current())toast.error(e.message)}finally{if(current())rubricBusy.value=false}
 }
@@ -659,15 +693,15 @@ async function loadInsights(){loadingInsights.value=true;try{const data=await ap
               </section>
             </aside>
             <section class="coding-editor-pane" aria-label="Coding assignment source editor">
-              <div class="coding-pane-heading"><strong>CODE EDITOR</strong><small>{{assessmentMode==='sqlite_select'?'SQL assessment · one read-only query':assessmentMode==='python_function'?'Python function · one source file':'Instructor controls which programming languages are allowed here.'}}</small></div>
+              <div class="coding-pane-heading"><strong>CODE EDITOR</strong><small>{{assessmentMode==='sqlite_select'?'SQL assessment · one read-only query':['python_function','ruby_function'].includes(assessmentMode)?'Function assessment · one source file':'Instructor controls which programming languages are allowed here.'}}</small></div>
               <div class="field"><label for="assignment-programming-language">Programming language</label><select id="assignment-programming-language" v-model="submitForm.source_language" class="select" :disabled="languageLoading||!visibleLanguages.length"><option v-for="l in visibleLanguages" :key="l.code" :value="l.code">{{l.label||l.code}}</option></select><small v-if="languageLoading">Loading languages enabled for this assignment…</small><small v-if="languageError" role="alert">{{languageError}}</small><small v-if="!languageLoading&&visibleLanguages.length">{{visibleLanguages.length}} language(s) enabled for this assignment.</small><div class="toolbar"><button type="button" class="btn btn-soft btn-sm" @click="insertStarter">Insert starter</button><button type="button" class="btn btn-soft btn-sm" @click="showSyntaxPreview=!showSyntaxPreview">{{showSyntaxPreview?'Hide':'Show'}} syntax preview</button></div></div>
-              <div v-if="assessmentMode==='python_function'" class="notice">Implement {{functionSignature?.name}}({{functionSignature?.parameters?.join(', ')}}), returning a JSON-compatible value. Use one source file.</div><div v-if="assessmentMode==='sqlite_select'" class="notice">Enter one SQLite SELECT query (Python carrier). Use one source file and a JSON table fixture for custom input.</div><div class="field"><label>Project source files</label>
-                <template v-if="assessmentMode!=='console'"><label for="structured-assignment-source">{{assessmentMode==='sqlite_select'?'SQLite SELECT query':'Python function source'}}</label><textarea id="structured-assignment-source" v-model="submitForm.submission_text" class="textarea code-box" rows="12" maxlength="12000" spellcheck="false" :disabled="languageLoading||!visibleLanguages.length"/><p v-if="submitForm.project_files_text.trim()!=='{}'" role="alert">Structured assessments cannot include helper files. <button type="button" class="btn btn-soft btn-sm" @click="windowConfirmRemoveHelpers">Remove helper files</button></p><button type="button" class="btn btn-secondary" :disabled="running||languageLoading||!visibleLanguages.length" @click="runCustom">Run custom example</button></template><StudioProjectEditor v-else fullscreen-status="Coding assignment: exiting editor does not submit your answer. Return to assignment form to submit." :diagnostics="compilerMessages" v-model="submitForm.submission_text" v-model:files-text="submitForm.project_files_text"
+              <div v-if="['python_function','ruby_function'].includes(assessmentMode)" class="notice">Implement {{functionSignature?.name}}({{functionSignature?.parameters?.join(', ')}}), returning a JSON-compatible value. Use one source file.</div><div v-if="assessmentMode==='sqlite_select'" class="notice">Enter one SQLite SELECT query (Python carrier). Use one source file and a JSON table fixture for custom input.</div><div class="field"><label>Project source files</label>
+                <template v-if="assessmentMode!=='console'"><label for="structured-assignment-source">{{assessmentMode==='sqlite_select'?'SQLite SELECT query':'Function source'}}</label><textarea id="structured-assignment-source" v-model="submitForm.submission_text" class="textarea code-box" rows="12" maxlength="12000" spellcheck="false" :disabled="languageLoading||!visibleLanguages.length"/><p v-if="submitForm.project_files_text.trim()!=='{}'" role="alert">Structured assessments cannot include helper files. <button type="button" class="btn btn-soft btn-sm" @click="windowConfirmRemoveHelpers">Remove helper files</button></p><button type="button" class="btn btn-secondary" :disabled="running||languageLoading||!visibleLanguages.length" @click="runCustom">Run custom example</button></template><StudioProjectEditor v-else fullscreen-status="Coding assignment: exiting editor does not submit your answer. Return to assignment form to submit." :diagnostics="compilerMessages" v-model="submitForm.submission_text" v-model:files-text="submitForm.project_files_text"
                   :language="submitForm.source_language" :trace="debugTrace" :busy="running" :debug-busy="debugging"
                   :disabled="languageLoading||!visibleLanguages.length" @run="runCustom" @debug="debugCustom"/>
               </div>
               <div v-if="showSyntaxPreview&&assessmentMode==='console'" class="field"><label>Read-only syntax preview (first 4,000 characters)</label><pre class="output-panel highlighted-source"><span v-for="(token,i) in syntaxTokens" :key="i" :class="`token-${token.kind}`">{{token.text}}</span></pre></div>
-              <div class="field"><label for="assignment-stdin">{{assessmentMode==='sqlite_select'?'Custom table fixture (JSON)':assessmentMode==='python_function'?'Custom positional arguments (JSON)':'Custom standard input'}}</label><textarea id="assignment-stdin" v-model="submitForm.custom_input" class="textarea code-box" rows="3" maxlength="4096"/><SqlFixtureBuilder v-if="assessmentMode==='sqlite_select'" v-model="submitForm.custom_input"/><small>A test run doesn't submit your work.</small></div>
+              <div class="field"><label for="assignment-stdin">{{assessmentMode==='sqlite_select'?'Custom table fixture (JSON)':['python_function','ruby_function'].includes(assessmentMode)?'Custom positional arguments (JSON)':'Custom standard input'}}</label><textarea id="assignment-stdin" v-model="submitForm.custom_input" class="textarea code-box" rows="3" maxlength="4096"/><SqlFixtureBuilder v-if="assessmentMode==='sqlite_select'" v-model="submitForm.custom_input"/><small>A test run doesn't submit your work.</small></div>
               <div v-if="runOutput" class="field" aria-live="polite">
                 <strong>Execution: {{runOutput.status}}</strong><small v-if="runOutput.execution_time_ms!=null"> · {{runOutput.execution_time_ms}} ms</small>
                 <label>Standard output</label><pre class="output-panel">{{runOutput.stdout||'(no output)'}}</pre>
@@ -684,7 +718,7 @@ async function loadInsights(){loadingInsights.value=true;try{const data=await ap
       </form>
     </SectionCard>
 
-    <SectionCard title="Assignments"><div class="form-grid form-grid-3"><label class="field">Find assignment<input v-model="activitySearch" type="search" class="input" /></label><label class="field">Assessment type<select v-model="activityKind" class="select"><option value="ALL">All</option><option value="PRACTICE">Practice</option><option value="GRADED">Graded</option></select></label><label class="field">Format<select v-model="activityFormat" class="select"><option value="ALL">All</option><option value="ANY">Text / file</option><option value="CODE_ONLY">Coding</option><option value="WEB_PROJECT">Web project</option></select></label></div><p class="help" role="status">{{filteredAssignments.length}} of {{assignments.length}} assignments</p><DataTable :rows="filteredAssignments" :searchable="false" :columns="[{key:'assignment_title',label:'Assignment'},{key:'is_practice',label:'Type'},{key:'submission_mode',label:'Submission'},{key:'due_date',label:'Due',type:'datetime'},{key:'allow_resubmission',label:'Resubmission'}]"><template #cell-is_practice="{value}">{{value==='Y'?'Practice':'Graded'}}</template><template #cell-submission_mode="{row}">{{row.web_project_mode==='Y'?'Frontend web project':row.submission_mode==='CODE_ONLY'?'Coding':'Text / file'}}</template><template #cell-allow_resubmission="{value}"><StatusBadge :value="value"/></template><template #actions="{row}"><template v-if="isInstructor"><button class="btn btn-soft btn-sm" @click="review(row)">Review</button><button class="btn btn-soft btn-sm" @click="configureRubric(row)">Rubric</button><button v-if="row.submission_mode==='CODE_ONLY'" class="btn btn-soft btn-sm" @click="editCodingAssignment(row)">Coding languages / tests</button><button v-if="row.submission_mode==='CODE_ONLY'" class="btn btn-soft btn-sm" @click="openReferencePreflight(row)">Verify coding tests</button></template><button v-else-if="isStudent" class="btn btn-soft btn-sm" @click="viewMyHistory(row)">My submissions</button></template></DataTable></SectionCard>
+    <SectionCard title="Assignments"><div class="form-grid form-grid-3"><label class="field">Find assignment<input v-model="activitySearch" type="search" class="input" /></label><label class="field">Assessment type<select v-model="activityKind" class="select"><option value="ALL">All</option><option value="PRACTICE">Practice</option><option value="GRADED">Graded</option></select></label><label class="field">Format<select v-model="activityFormat" class="select"><option value="ALL">All</option><option value="ANY">Text / file</option><option value="CODE_ONLY">Coding</option><option value="WEB_PROJECT">Web project</option></select></label></div><p class="help" role="status">{{filteredAssignments.length}} of {{assignments.length}} assignments</p><DataTable :rows="filteredAssignments" :searchable="false" :columns="[{key:'assignment_title',label:'Assignment'},{key:'is_practice',label:'Type'},{key:'submission_mode',label:'Submission'},{key:'due_date',label:'Due',type:'datetime'},{key:'allow_resubmission',label:'Resubmission'}]"><template #cell-is_practice="{value}">{{value==='Y'?'Practice':'Graded'}}</template><template #cell-submission_mode="{row}">{{row.web_project_mode==='Y'?'Frontend web project':row.submission_mode==='CODE_ONLY'?'Coding':'Text / file'}}</template><template #cell-allow_resubmission="{value}"><StatusBadge :value="value"/></template><template #actions="{row}"><template v-if="isInstructor"><button v-if="canCreate&&row.submission_mode!=='CODE_ONLY'" class="btn btn-soft btn-sm" type="button" @click="reuseAssignment(row)">Reuse as practice draft</button><button class="btn btn-soft btn-sm" @click="review(row)">Review</button><button class="btn btn-soft btn-sm" @click="configureRubric(row)">Rubric</button><button v-if="row.submission_mode==='CODE_ONLY'" class="btn btn-soft btn-sm" @click="editCodingAssignment(row)">Coding languages / tests</button><button v-if="row.submission_mode==='CODE_ONLY'" class="btn btn-soft btn-sm" @click="openReferencePreflight(row)">Verify coding tests</button></template><button v-else-if="isStudent" class="btn btn-soft btn-sm" @click="viewMyHistory(row)">My submissions</button></template></DataTable></SectionCard>
     <SectionCard v-if="isInstructor&&managingCodingAssignment" :title="`Configure coding assignment — ${managingCodingAssignment.assignment_title}`" subtitle="Only instructors assigned to this course can change allowed languages or tests. The backend blocks changes after the first submission.">
       <div class="field"><label for="manage-assignment-languages">Allowed languages and hidden grading tests (JSON)</label><textarea id="manage-assignment-languages" v-model="codingUpdateText" rows="12" class="textarea code-box" spellcheck="false" maxlength="128000" /></div>
       <div class="toolbar"><button type="button" class="btn btn-soft" :disabled="codingUpdateBusy" @click="enableAllExistingCodingLanguages">Enable all ten languages</button><button type="button" class="btn btn-primary" :disabled="codingUpdateBusy" @click="saveExistingCodingLanguages">{{codingUpdateBusy?'Saving…':'Save configuration'}}</button><button type="button" class="btn btn-soft" @click="managingCodingAssignment=null">Cancel</button></div>
@@ -693,8 +727,8 @@ async function loadInsights(){loadingInsights.value=true;try{const data=await ap
     <SectionCard v-if="isInstructor&&referenceAssignment" :title="`Verify coding tests — ${referenceAssignment.assignment_title}`" subtitle="Dry-run your own reference solution against every configured test case. Source is not saved and no student marks are changed.">
       <div class="field"><label>Language</label><select v-model="referenceLanguage" class="select"><option v-for="language in referenceLanguages" :key="language" :value="language">{{language}}</option></select></div>
       <div class="field"><label>Instructor reference source code</label><textarea v-model="referenceCode" rows="12" class="textarea code-box" spellcheck="false" maxlength="40000" /></div>
-      <div class="toolbar"><button class="btn btn-primary" type="button" :disabled="referenceBusy||!referenceCode.trim()" @click="checkReference">{{referenceBusy?'Checking…':'Run complete test suite'}}</button><button type="button" class="btn btn-soft" @click="referenceAssignment=null;referenceCode='';referenceResult=null">Close</button></div>
-      <div v-if="referenceResult" class="notice" :class="referenceResult.all_passed?'notice-success':'notice-error'" role="status"><strong>{{referenceResult.all_passed?'All tests passed':'Reference solution failed some tests'}}</strong> · {{referenceResult.weighted_percent}}% · {{referenceResult.summary}} <small>No submissions or marks were modified.</small></div>
+      <div class="toolbar"><button class="btn btn-primary" type="button" :disabled="referenceBusy||!referenceCode.trim()" @click="checkReference">{{referenceBusy?'Checking…':'Run complete test suite'}}</button><button type="button" class="btn btn-soft" @click="closeReference">Close</button></div>
+      <div v-if="referenceResult" class="notice" :class="referenceResult.all_passed?'notice-success':'notice-error'" role="status"><strong>{{referenceResult.all_passed?'All tests passed':'Reference solution failed some tests'}}</strong> · {{referenceResult.weighted_percent}}% · {{referenceResult.summary}} <small>No submissions or marks were modified.</small></div><p v-if="referenceResult?.configuration_readiness?.conflicting_exact_case_groups?.length" role="alert" class="notice notice-error">Some cases repeat an input with conflicting exact expected results. Review the private configuration before publication.</p><p v-if="referenceResult?.configuration_readiness?.public_cases===0" class="help">No public examples are configured.</p><div v-if="referenceResult?.diagnostics_available" class="table-wrap" tabindex="0" aria-label="Private reference case diagnostics"><table class="table"><caption>Instructor-only reference test diagnostics</caption><thead><tr><th>Case</th><th>Visibility</th><th>Outcome</th><th>Earned weight</th></tr></thead><tbody><tr v-for="row in referenceResult.case_results" :key="row.case_number"><td>{{row.case_number}}</td><td>{{row.hidden?'Hidden':'Public'}}</td><td>{{row.outcome}}</td><td>{{row.earned_weight}} / {{row.weight}}</td></tr></tbody></table></div>
     </SectionCard>
     <SectionCard v-if="isInstructor&&rubricEditing" :title="`Rubric editor — ${rubricEditing.assignment_title}`" subtitle="Define transparent criteria before the first submission. Criteria must sum to the assignment maximum; rubric scoring never changes official grades automatically.">
       <div v-if="reusableSources.length" class="toolbar"><label>Reuse an existing course rubric<select v-model="rubricSourceId" class="select" :disabled="rubricBusy"><option value="">Choose assignment</option><option v-for="a in reusableSources" :key="a.assignment_id" :value="String(a.assignment_id)">{{a.assignment_title}}</option></select></label><button class="btn btn-soft" type="button" :disabled="rubricBusy||!rubricSourceId" @click="copyRubricDraft">Copy criteria to draft</button><small>Only matching total points are supported. Saving still requires the normal pre-submission checks.</small></div>

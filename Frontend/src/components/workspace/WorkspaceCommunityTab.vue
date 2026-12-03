@@ -1,6 +1,7 @@
 <script setup>
 import { courseResourceLink } from '../../utils/lmsNavigation.js'
 import OfficialGroups from './OfficialGroups.vue'
+import AssignedPeerReviews from './AssignedPeerReviews.vue'
 import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { api } from '../../services/api.js'
 import { toast } from '../../stores/toast.js'
@@ -88,7 +89,8 @@ async function work(fn,success){
  try{await fn();if(!current(c))return false;toast.success(success);await refresh();return current(c)}catch(e){if(current(c))toast.error(e.message||'Request failed');return false}finally{if(current(c))pending.value=false}
 }
 async function createTopic(){const saved={...draft};if(await work(()=>api.collaboration.post(props.offeringId,{title:saved.title,body:saved.body,post_kind:saved.kind}), 'Topic posted')){if(draft.title===saved.title&&draft.body===saved.body&&draft.kind===saved.kind){draft.title='';draft.body=''}}}
-async function reply(id){const original=String(replies[id]||''),body=original.trim();if(!body)return;if(await work(()=>api.collaboration.post(props.offeringId,{parent_post_id:id,body}),'Reply posted')&&replies[id]===original)replies[id]=''}
+async function reply(id,peer=false){const original=String(replies[id]||''),body=original.trim();if(!body)return;if(await work(()=>api.collaboration.post(props.offeringId,{parent_post_id:id,body,peer_feedback:peer}),'Reply posted')&&replies[id]===original)replies[id]=''}
+async function acknowledgeTopic(id){await work(()=>api.collaboration.markRead(props.offeringId,id),'Discussion snapshot acknowledged')}
 async function markTopic(id,status){if(status==='LOCKED'&&!confirm('Lock this discussion? New replies will be blocked.'))return;await work(()=>api.collaboration.setPostStatus(id,status),'Topic updated')}
 function editStudyItem(item) {
   editingStudyId.value=item.item_id
@@ -122,9 +124,10 @@ onMounted(()=>{if(auth.state.user)refresh()})
     </div>
     <p v-if="error" class="notice notice-error" role="alert">{{error}}</p>
     <div class="community-tabs" role="tablist" aria-label="Community areas">
-      <button v-for="tab in [['discussions','Discussions & Q&A'],['notes','My notes & bookmarks'],['groups','Practice groups'],['official','Official groups']]" :key="tab[0]" type="button" role="tab" :aria-selected="mode===tab[0]" :class="{'is-active':mode===tab[0]}" @click="mode=tab[0]">{{tab[1]}}</button>
+      <button v-for="tab in [['discussions','Discussions & Q&A'],['notes','My notes & bookmarks'],['groups','Practice groups'],['official','Official groups'],...(student||instructor?[['peer','Assigned reviews']]:[])]" :key="tab[0]" type="button" role="tab" :aria-selected="mode===tab[0]" :class="{'is-active':mode===tab[0]}" @click="mode=tab[0]">{{tab[1]}}</button>
     </div>
-    <section v-if="mode==='discussions'" class="community-stack">
+    <AssignedPeerReviews v-if="mode==='peer'&&(student||instructor)" :offering-id="offeringId" :topics="roots" :roster="roster" />
+    <section v-else-if="mode==='discussions'" class="community-stack">
       <form v-if="canPost" class="community-card" @submit.prevent="createTopic">
         <h3>Start a conversation</h3>
         <label>Type<select v-model="draft.kind" class="select"><option value="DISCUSSION">Discussion</option><option value="QNA">Question & answer</option></select></label>
@@ -147,7 +150,7 @@ onMounted(()=>{if(auth.state.user)refresh()})
       <article v-for="topic in visibleRoots" :key="topic.post_id" class="community-card">
         <div class="community-heading"><h3>{{topic.title}}</h3><span>{{topic.post_kind==='QNA'?'Q&A':'Discussion'}} · {{topic.post_status}} · {{topic.reply_count??"?"}} replies</span></div>
         <p class="community-muted">{{topic.author_name}} · {{stamp(topic.created_at)}}</p>
-        <p class="community-preserve">{{topic.body}}</p>
+        <p class="community-preserve">{{topic.body}}</p><div v-if="topic.read_status" class="community-actions"><span>Read status: {{topic.read_status}}</span><button v-if="topic.read_status==='unread'" type="button" class="btn" :disabled="pending||loading" @click="acknowledgeTopic(topic.post_id)">Mark current thread read</button></div>
         <div v-if="instructor" class="community-actions"><button v-for="state in ['OPEN','RESOLVED','LOCKED']" :key="state" type="button" class="btn" :disabled="pending||topic.post_status===state" @click="markTopic(topic.post_id,state)">{{state.toLowerCase()}}</button></div>
         <div v-for="answer in children(topic.post_id)" :key="answer.post_id" class="community-reply"><p class="community-muted">{{answer.author_name}} · {{stamp(answer.created_at)}}</p><p class="community-preserve">{{answer.body}}</p></div>
         <div class="community-actions" v-if="topic.reply_count>0||threads[topic.post_id]">
@@ -155,7 +158,7 @@ onMounted(()=>{if(auth.state.user)refresh()})
           <button v-if="!threads[topic.post_id]" type="button" class="btn" :disabled="loading||pending||threadBusy[topic.post_id]" @click="loadThread(topic.post_id)">Read thread from beginning</button>
           <button v-else-if="threads[topic.post_id].next!=null" type="button" class="btn" :disabled="loading||pending||threadBusy[topic.post_id]" @click="loadThread(topic.post_id,true)">Load next 50 replies</button>
         </div>
-        <form v-if="canPost&&topic.post_status!=='LOCKED'" class="community-reply-form" @submit.prevent="reply(topic.post_id)"><label :for="'reply-'+topic.post_id">Reply</label><textarea :id="'reply-'+topic.post_id" v-model="replies[topic.post_id]" class="textarea" rows="2" maxlength="4000" placeholder="Add an explanation or follow-up…" required /><button class="btn" type="submit" :disabled="pending||loading">Reply</button></form>
+        <form v-if="canPost&&topic.post_status!=='LOCKED'" class="community-reply-form" @submit.prevent="reply(topic.post_id)"><label :for="'reply-'+topic.post_id">Reply</label><textarea :id="'reply-'+topic.post_id" v-model="replies[topic.post_id]" class="textarea" rows="2" maxlength="4000" placeholder="Add an explanation or follow-up…" required /><button class="btn" type="submit" :disabled="pending||loading">Reply</button><button v-if="student&&topic.post_kind==='DISCUSSION'&&String(topic.author_user_id)!==String(auth.state.user?.user_id)" type="button" class="btn" :disabled="pending||loading||!String(replies[topic.post_id]||'').trim()" @click="reply(topic.post_id,true)">Post public peer feedback</button></form>
       </article>
       <button v-if="filteredRoots.length>visibleRoots.length" class="btn" type="button" @click="topicLimit+=20">Show 20 more conversations</button>
       <button v-if="serverResults===null&&nextTopic!=null" type="button" class="btn" :disabled="loading||pending||pagingTopics" @click="olderTopics">{{pagingTopics?'Loading…':'Load older conversations'}}</button>

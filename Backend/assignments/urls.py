@@ -26,7 +26,9 @@ from .views import (
 
 from .views import AssignmentVersionComparisonView
 
+from .views import AssignmentReusePreviewView
 urlpatterns = [
+    path("<int:assignment_id>/reuse-preview/", AssignmentReusePreviewView.as_view()),
     path('<int:assignment_id>/compare/<int:first>/<int:second>/', AssignmentVersionComparisonView.as_view(), name='assignment-compare'),
     path('<int:assignment_id>/rubric/', AssignmentRubricView.as_view(), name='assignment-rubric'),
     path('<int:assignment_id>/submissions/<int:submission_id>/rubric-grade/', AssignmentRubricGradeView.as_view(), name='assignment-rubric-grade'),

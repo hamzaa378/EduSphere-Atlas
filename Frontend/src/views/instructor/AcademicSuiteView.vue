@@ -15,6 +15,22 @@ const offerings = ref([]), offeringId = ref(''), targetId = ref('')
 const error = ref(''), message = ref(''), busy = ref(false), drafts = ref([]), gradebook = ref(null)
 const missingPolicy = ref('exclude'), gradeFilter = ref(''), enrollmentFocus = ref(''), gradeDetail = ref(null)
 const matrixOpen=ref(false)
+const reconciliation=ref(null), reconciliationBusy=ref(false), reconciliationError=ref('')
+let reconciliationGeneration=0
+function resetReconciliation(){reconciliationGeneration++;reconciliation.value=null;reconciliationError.value='';reconciliationBusy.value=false}
+watch(offeringId,resetReconciliation,{flush:'sync'})
+watch(()=>auth.state.user,resetReconciliation,{flush:'sync'})
+onBeforeUnmount(resetReconciliation)
+async function loadReconciliation(after=null){
+  if(reconciliationBusy.value||!validId(offeringId.value))return
+  const generation=++reconciliationGeneration,epoch=getAuthEpoch(),offering=offeringId.value
+  reconciliationBusy.value=true;reconciliationError.value=''
+  try{const data=await api.academicSuite.reconciliation(offering,after)
+    if(generation===reconciliationGeneration&&epoch===getAuthEpoch()&&offering===offeringId.value)reconciliation.value=data
+  }catch(e){if(generation===reconciliationGeneration&&epoch===getAuthEpoch())reconciliationError.value=e?.message||'Unable to load reconciliation.'}
+  finally{if(generation===reconciliationGeneration)reconciliationBusy.value=false}
+}
+const issueLabel=v=>String(v).toLowerCase().replaceAll('_',' ')
 const gradeStatus=ref('ALL'), missingComponent=ref(''), gradeOrder=ref('ID')
 const visibleGrades = computed(() => filterGradeRows(gradebookRows(gradebook.value,gradeFilter.value),gradeStatus.value,missingComponent.value,gradeOrder.value))
 let gradeGeneration=0, gradeEpoch=-1
@@ -163,6 +179,21 @@ onMounted(()=>{if(isAdmin.value)loadApprovals();else run(loadOfferings)})
 
       <section class="card" style="padding:20px;margin-bottom:18px">
         <h2>Advanced gradebook — private preview</h2>
+        <details class="card" style="padding:12px;margin-bottom:12px">
+          <summary>Official grade reconciliation (private)</summary>
+          <p class="help">Compare official records with linked submissions and eligible quiz results. A discrepancy is not an automatic correction. Publication blockers are checked again on approval.</p>
+          <button type="button" class="btn btn-soft" :disabled="reconciliationBusy||!offeringId" @click="loadReconciliation()">{{reconciliationBusy?'Loading…':'Load first reconciliation page'}}</button>
+          <p v-if="reconciliationError" role="alert">{{reconciliationError}}</p>
+          <div v-if="reconciliation" aria-live="polite">
+            <p>{{reconciliation.students.length}} enrollments on this page · {{reconciliation.students.filter(x=>!x.ready).length}} blocked. {{reconciliation.note}}</p>
+            <div tabindex="0" aria-label="Official reconciliation results" style="overflow:auto;max-height:480px">
+              <table class="data-table"><thead><tr><th>Enrollment</th><th>Readiness</th><th>Published grade</th><th>Issues</th></tr></thead><tbody>
+                <tr v-for="student in reconciliation.students" :key="student.enrollment_id"><td>{{student.enrollment_id}}</td><td>{{student.ready?'Ready':'Review required'}}</td><td>{{student.published_grade??'Not published'}}</td><td><p v-if="student.blockers.length">{{student.blockers.map(issueLabel).join('; ')}}</p><details v-if="student.discrepancies.length"><summary>Component evidence ({{student.discrepancies.length}})</summary><p v-for="component in student.discrepancies" :key="component.component_id">{{component.component_name}}: {{component.flags.map(issueLabel).join('; ')}}</p></details></td></tr>
+              </tbody></table>
+            </div>
+            <button v-if="reconciliation.next_after" type="button" class="btn btn-soft" :disabled="reconciliationBusy" @click="loadReconciliation(reconciliation.next_after)">Next 50 enrollments</button>
+          </div>
+        </details>
         <p>View weighted grades without changing or releasing anything. The missing-score policy is explicit.</p>
         <div class="field"><label for="a31-missing">Unrecorded marks</label><select id="a31-missing" class="select" v-model="missingPolicy" :disabled="busy"><option value="exclude">Exclude and normalize recorded weights</option><option value="zero">Count missing as zero</option></select></div>
         <button type="button" class="btn btn-primary" :disabled="busy" @click="showGradebook">Load grade preview</button>

@@ -275,14 +275,17 @@ def create_submission(assignment_id, student_id, version, submission,
     )
 
 
-def get_submission_content(assignment_id, submission_id):
+def get_submission_content(assignment_id, submission_id, *, student_id=None):
     """Must only be called after verifying enrollment/owner or submission student."""
+    # A student must never cause another student's BLOB to be read into memory.
+    scope = ' AND STUDENT_ID=?' if student_id is not None else ''
+    params = (assignment_id, submission_id, student_id) if student_id is not None else (assignment_id, submission_id)
     return fetch_one(
         f"""SELECT SUBMISSION_ID, STUDENT_ID, SUBMISSION_KIND, SUBMISSION_TEXT,
                SOURCE_LANGUAGE, SUBMISSION_FILE, SUBMISSION_FILE_NAME, SUBMISSION_MIME
             FROM {object_name('ASSIGNMENT_SUBMISSION')}
-            WHERE ASSIGNMENT_ID=? AND SUBMISSION_ID=?""",
-        (assignment_id, submission_id),
+            WHERE ASSIGNMENT_ID=? AND SUBMISSION_ID=?{scope}""",
+        params,
     )
 
 

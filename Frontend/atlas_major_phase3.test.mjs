@@ -46,7 +46,7 @@ test('course analytics/integrity API is authenticated and does not expose studen
   const views=src('../Backend/insights/views.py')
   assert.match(api,/insights:\s*\{/)
   assert.match(views,/LMSJWTAuthentication/)
-  assert.match(views,/permission_classes = \[IsAuthenticated\]/)
+  assert.match(views,/permission_classes = \[IsAcademicPrincipal\]/)
   assert.match(views,/no-store/)
   assert.match(routes,/offerings\/<int:offering_id>\/integrity/)
   assert.doesNotMatch(views,/answer_key|correct_option|coding_config/i)

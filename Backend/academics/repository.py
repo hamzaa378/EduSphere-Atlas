@@ -465,7 +465,8 @@ def submission_belongs_to_mark(submission_id, component_id, student_id):
         f"""SELECT 1 AS AUTHORIZED
             FROM {object_name('ASSIGNMENT_SUBMISSION')} sub
             JOIN {object_name('ASSIGNMENT')} a ON a.ASSIGNMENT_ID=sub.ASSIGNMENT_ID
-            WHERE sub.SUBMISSION_ID=? AND a.COMPONENT_ID=? AND sub.STUDENT_ID=?""",
+            WHERE sub.SUBMISSION_ID=? AND a.COMPONENT_ID=? AND sub.STUDENT_ID=?
+              AND sub.SUBMISSION_STATUS IN ('SUBMITTED','LATE','GRADED','RETURNED')""",
         (submission_id, component_id, student_id),
     ) is not None
 

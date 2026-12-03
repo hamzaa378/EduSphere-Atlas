@@ -55,11 +55,11 @@ class GradeIntegrity(unittest.TestCase):
             'validate_required':lambda v,k: None if v is not None else (_ for _ in ()).throw(ValidationError(k)),
             'validate_positive_integer':require_id,
             'get_component_context':lambda id:{'offering_id':10,'component_type':'ASSIGNMENT','max_marks':100},
-            'get_enrollment_context':lambda id:{'offering_id':10,'student_id':54},
+            'get_enrollment_context':lambda id:{'offering_id':10,'student_id':54,'enrollment_status':'ENROLLED'},
             'instructor_owns_offering':lambda i,o:i == 77 and o==10,
             'record_mark':self.record,'submission_belongs_to_mark':self.link,
             'oracle_transaction':contextlib.nullcontext,
-            'fetch_one':Mock(return_value=None),
+            'fetch_one':Mock(side_effect=[{'enrollment_id':5},None]),
             '_t':lambda name:'EDUSPHERE_OWNER.'+name,
             'log_activity':lambda **k: None,
             'ActivityTypes':type('Act',(),{'MARK_RECORDED':'MARK_RECORDED'}),
@@ -75,7 +75,8 @@ class GradeIntegrity(unittest.TestCase):
         self.grade('88.50',9)
         self.record.assert_called_once()
         self.assertEqual(self.record.call_args.args[2],88.5)
-        self.link.assert_called_once_with(9,4,54)
+        self.assertEqual(self.link.call_count,2)
+        self.link.assert_called_with(9,4,54)
 
     def test_existing_mark_requires_independent_amendment(self):
         self.env['fetch_one'].side_effect=[{'enrollment_id':5},{'mark_id':9}]
@@ -159,7 +160,8 @@ class APICachePolicy(unittest.TestCase):
             module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         finally:
             for key in ('django.utils.cache','django.utils','django'):sys.modules.pop(key,None)
-        mw=module.PrivateAPIResponseMiddleware(lambda req: {})
+        class FakeResponse(dict): status_code=200
+        mw=module.PrivateAPIResponseMiddleware(lambda req: FakeResponse())
         r=mw(types.SimpleNamespace(path_info='/api/marks/my/'))
         self.assertIn('no-store',r['Cache-Control'])
         self.assertIn('Authorization',r['Vary'])
@@ -181,8 +183,8 @@ class AuthAndDiagnosticControls(unittest.TestCase):
 
     def test_login_refresh_throttling_and_forwarded_header_policy(self):
         src=(ROOT/'accounts/views.py').read_text('utf-8')
-        self.assertIn("rate = '10/minute'",src)
-        self.assertIn("rate = '30/minute'",src)
+        self.assertIn("scope='login';ip_limit=10;window=60",src)
+        self.assertIn("scope='refresh';ip_limit=30;window=60",src)
         self.assertIn('throttle_classes = [LoginThrottle]',src)
         self.assertIn('throttle_classes = [RefreshThrottle]',src)
         self.assertNotIn('HTTP_X_FORWARDED_FOR',src)

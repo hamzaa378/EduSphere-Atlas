@@ -1158,9 +1158,11 @@ class QuizService:
             raise ValidationError(str(exc)) from exc
         except JudgeUnavailable as exc:
             raise BusinessRuleError('Judge is temporarily unavailable; reference check did not complete.') from exc
+        from quiz.config_readiness import describe
         return {'all_passed': bool(passed), 'weighted_percent': float(score),
                 'summary': note, 'total_cases': len(config['tests']),
                 'case_results': case_results, 'diagnostics_available': bool(case_results),
+                'configuration_readiness': describe(config),
                 'saved': False, 'official_marks_updated': False}
 
     @staticmethod
@@ -1841,7 +1843,9 @@ class QuizService:
             raise PermissionDeniedError(
                 "Quiz marks become visible after all attempts are submitted or the quiz closes."
             )
-        # Auto-graded quizzes are viewable after the end-of-attempt gate when the instructor
+        if result.get("component_id") is not None and result.get("grading_status") != "RELEASED":
+            raise PermissionDeniedError("Official quiz marks have not been released.")
+        # Auto-graded practice quizzes are viewable after the end-of-attempt gate when the instructor
         # enables mark visibility. Manual-review quizzes remain hidden until
         # an instructor has reviewed them.
         if result.get("grading_status") not in ("AUTO_GRADED", "REVIEWED", "RELEASED") or (
@@ -2144,6 +2148,8 @@ class QuizService:
             marks_available = allow_marks and bool(row.get("review_allowed")) and status in ("AUTO_GRADED", "REVIEWED", "RELEASED") and not (
                 status == "AUTO_GRADED" and int(row.get("long_text_count") or 0) > 0
             )
+            if not is_practice and status != "RELEASED":
+                marks_available = False
             attempts.append({
                 "attempt_id": row["attempt_id"],
                 "quiz_id": row["quiz_id"],
@@ -2195,6 +2201,8 @@ class QuizService:
             raise PermissionDeniedError(
                 "Answer keys are hidden until all attempts are used or the quiz closes."
             )
+        if context.get("component_id") is not None and context.get("grading_status") != "RELEASED":
+            raise PermissionDeniedError("Official quiz marks have not been released.")
         if context.get("grading_status") not in ("REVIEWED", "RELEASED") and (
             int(context.get("long_text_count") or 0) or context.get("grading_status") != "AUTO_GRADED"
         ):

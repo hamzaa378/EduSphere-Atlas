@@ -7,35 +7,26 @@ from database.schema import object_name
 
 
 def quiz_marks_visible_sql(quiz_alias="q", enrollment_alias="e"):
-    """Predicate for a student's synchronized QUIZ STUDENT_MARK.
+    """Expose the exact synchronized best eligible mark only after release.
 
-    Require a real quiz, explicit mark release, at least one eligible graded
-    submitted attempt, and no outstanding provisional long-text review.
-    Historical ungraded attempts and premature essay scores never become
-    public by changing a URL or loading the semester markbook directly.
+    Match the grading service's best-score / latest-attempt tie policy.
+    An unreleased higher score must not leak through the component mark.
     """
-    q, e = quiz_alias, enrollment_alias
-    attempts = object_name("QUIZ_ATTEMPT")
-    grading = object_name("QUIZ_GRADING")
-    quiz_questions = object_name("QUIZ_QUESTION")
-    questions = object_name("QUESTION")
-    long_text = f"EXISTS (SELECT 1 FROM {quiz_questions} qq JOIN {questions} question ON question.QUESTION_ID=qq.QUESTION_ID WHERE qq.QUIZ_ID={q}.QUIZ_ID AND question.QUESTION_TYPE='LONG_TEXT')"
-    base = f"qa.QUIZ_ID={q}.QUIZ_ID AND qa.STUDENT_ID={e}.STUDENT_ID AND qa.SUBMITTED_AT IS NOT NULL"
-    return f"""(
-        {q}.QUIZ_ID IS NOT NULL AND NVL({q}.ALLOW_MARK_VIEW, 'N')='Y'
-        AND EXISTS (
-            SELECT 1 FROM {attempts} qa
-            JOIN {grading} g ON g.ATTEMPT_ID=qa.ATTEMPT_ID
-            WHERE {base}
-              AND (g.GRADING_STATUS IN ('REVIEWED','RELEASED')
-                   OR (g.GRADING_STATUS='AUTO_GRADED' AND NOT {long_text}))
-        )
-        AND NOT EXISTS (
-            SELECT 1 FROM {attempts} qa
-            JOIN {grading} g ON g.ATTEMPT_ID=qa.ATTEMPT_ID
-            WHERE {base} AND g.GRADING_STATUS='AUTO_GRADED'
-              AND {long_text}
-        )
+    q,e=quiz_alias,enrollment_alias
+    attempts=object_name('QUIZ_ATTEMPT');grading=object_name('QUIZ_GRADING')
+    qgrades=object_name('QUIZ_QUESTION_GRADE');questions=object_name('QUESTION')
+    marks=object_name('STUDENT_MARK')
+    def eligible(a,g):
+        return f"""{a}.QUIZ_ID={q}.QUIZ_ID AND {a}.STUDENT_ID={e}.STUDENT_ID AND {a}.SUBMITTED_AT IS NOT NULL
+        AND {g}.GRADING_STATUS IN ('AUTO_GRADED','REVIEWED','RELEASED') AND ({g}.GRADING_STATUS<>'AUTO_GRADED' OR NOT EXISTS (
+        SELECT 1 FROM {qgrades} qqg JOIN {questions} question ON question.QUESTION_ID=qqg.QUESTION_ID WHERE qqg.GRADING_ID={g}.GRADING_ID AND question.QUESTION_TYPE IN ('LONG_TEXT','CODING')))"""
+    return f"""({q}.QUIZ_ID IS NOT NULL AND NVL({q}.ALLOW_MARK_VIEW,'N')='Y'
+      AND (({q}.CLOSE_AT IS NOT NULL AND {q}.CLOSE_AT<=SYSTIMESTAMP) OR (SELECT COUNT(*) FROM {attempts} completed_attempt WHERE completed_attempt.QUIZ_ID={q}.QUIZ_ID AND completed_attempt.STUDENT_ID={e}.STUDENT_ID AND completed_attempt.SUBMITTED_AT IS NOT NULL)>={q}.MAX_ATTEMPTS)
+      AND EXISTS (SELECT 1 FROM {attempts} qa JOIN {grading} g ON g.ATTEMPT_ID=qa.ATTEMPT_ID
+        JOIN {marks} visible_mark ON visible_mark.ENROLLMENT_ID={e}.ENROLLMENT_ID AND visible_mark.COMPONENT_ID={q}.COMPONENT_ID AND visible_mark.MARKS_OBTAINED=g.FINAL_MARKS
+        WHERE {eligible('qa','g')} AND g.GRADING_STATUS='RELEASED' AND g.RELEASED_AT<=SYSTIMESTAMP
+        AND NOT EXISTS (SELECT 1 FROM {attempts} other_attempt JOIN {grading} other_grade ON other_grade.ATTEMPT_ID=other_attempt.ATTEMPT_ID
+          WHERE {eligible('other_attempt','other_grade')} AND (other_grade.FINAL_MARKS>g.FINAL_MARKS OR (other_grade.FINAL_MARKS=g.FINAL_MARKS AND (other_attempt.ATTEMPT_NO>qa.ATTEMPT_NO OR (other_attempt.ATTEMPT_NO=qa.ATTEMPT_NO AND other_attempt.ATTEMPT_ID>qa.ATTEMPT_ID))))))
     )"""
 
 

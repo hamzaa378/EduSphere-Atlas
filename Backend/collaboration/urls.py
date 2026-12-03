@@ -1,6 +1,10 @@
 from django.urls import path
 from . import views
 urlpatterns = [
+    path("offerings/<int:offering_id>/assigned-reviews/", views.AssignedReviewListView.as_view()),
+    path("offerings/<int:offering_id>/assigned-reviews/create/", views.AssignedReviewCreateView.as_view()),
+    path("offerings/<int:offering_id>/assigned-reviews/<int:review_id>/action/", views.AssignedReviewActionView.as_view()),
+    path("offerings/<int:offering_id>/topics/<int:post_id>/read/", views.TopicReadView.as_view()),
     path('offerings/<int:offering_id>/', views.CommunityView.as_view()),
     path('offerings/<int:offering_id>/topic-search/', views.TopicSearchView.as_view()),
     path('offerings/<int:offering_id>/topics/', views.TopicPageView.as_view()),

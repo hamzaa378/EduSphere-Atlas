@@ -62,7 +62,7 @@ class Productivity(TestCase):
     def test_history_limit(self):
         self.q.return_value=[activity(n) for n in range(31)];out=self.tasks(user(),offset=6000);self.assertFalse(out['has_more']);self.assertTrue(out['limit_reached'])
     def test_route_guards(self):
-        s=(ROOT/'Backend/insights/views.py').read_text();self.assertIn('class ResourceLibraryView(InsightView)',s);self.assertIn('class HistoricalTasksView(InsightView)',s);self.assertIn('permission_classes = [IsAuthenticated]',s)
+        s=(ROOT/'Backend/insights/views.py').read_text();self.assertIn('class ResourceLibraryView(InsightView)',s);self.assertIn('class HistoricalTasksView(InsightView)',s);self.assertIn('permission_classes = [IsAcademicPrincipal]',s)
 
 class NotificationSearch(TestCase):
     def setUp(self):self.e=sandbox('Backend/learning/services.py');self.call=self.e['notifications'];self.q=self.e['fetch_all']

@@ -1,0 +1,232 @@
+﻿# EduSphere Atlas RC2 consolidated Windows gate (based on verified RC1) (PowerShell 5.1+).
+# No database DDL/DML commands, no existing project changes, no Docker rebuild.
+[CmdletBinding()]
+param(
+    [string]$Downloads = (Join-Path $env:USERPROFILE 'Downloads'),
+    [string]$Baseline = (Join-Path $env:USERPROFILE 'Downloads\Atlas_RC1_Consolidated\EduSphere-Atlas'),
+    [switch]$ResumeExtractedSource,
+    [switch]$ResumeInstalledDependencies,
+    [string]$ResumeNativeFrom = ''
+)
+$ErrorActionPreference = 'Stop'
+if (Test-Path Variable:PSNativeCommandUseErrorActionPreference) { $PSNativeCommandUseErrorActionPreference = $false }
+$zip = Join-Path $Downloads 'EduSphere_Atlas_v1.0.0-rc.2_GitHub_Source.zip'
+$expected = '__CONSOLIDATED_ZIP_SHA256__'
+if ($expected -notmatch '^[0-9a-f]{64}$') { throw 'RC2 template only. Use the pinned consolidated launcher.' }
+$destination = Join-Path $Downloads 'Atlas_RC2_Consolidated'
+$project = Join-Path $destination 'EduSphere-Atlas'
+$oldEnv = Join-Path $Baseline 'Backend\.env'
+$stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
+$evidence = Join-Path $Downloads "Atlas_RC2_Evidence_$stamp"
+if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) { throw 'Download the RC2 GitHub source ZIP first.' }
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'RC2 ZIP SHA256 mismatch.' }
+if (-not (Test-Path -LiteralPath $oldEnv -PathType Leaf)) { throw 'Working RC1 Backend .env not found. Supply -Baseline with the actual project path.' }
+if (($ResumeExtractedSource -and $ResumeInstalledDependencies) -or ($ResumeNativeFrom -and ($ResumeExtractedSource -or $ResumeInstalledDependencies))) { throw 'Select only one resume mode.' }
+if ($ResumeNativeFrom) {
+    $ResumeNativeFrom = (Resolve-Path -LiteralPath $ResumeNativeFrom).Path
+    if (-not (Test-Path -LiteralPath $ResumeNativeFrom -PathType Container)) { throw 'Prior evidence directory not found.' }
+    foreach ($relative in @('.venv\Scripts\python.exe','Backend\.env','Frontend\dist\index.html')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $project $relative) -PathType Leaf)) { throw "Existing build artifact missing: $relative" }
+    }
+} elseif ($ResumeInstalledDependencies) {
+    if (-not (Test-Path -LiteralPath $project -PathType Container)) { throw 'Extracted project not found.' }
+    foreach ($relative in @('.venv\Scripts\python.exe','Frontend\node_modules\vite\package.json','Frontend\node_modules\@vue\compiler-sfc\package.json')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $project $relative) -PathType Leaf)) { throw "Installed dependency missing: $relative" }
+    }
+    foreach ($relative in @('Backend\.env','Frontend\.env','Frontend\dist')) {
+        if (Test-Path -LiteralPath (Join-Path $project $relative)) { throw "Resume is intended for the offline gate failure only. Existing artifact: $relative" }
+    }
+} elseif ($ResumeExtractedSource) {
+    if (-not (Test-Path -LiteralPath $project -PathType Container)) { throw 'Extracted project not found for resume.' }
+    foreach ($relative in @('.venv','Backend\.env','Frontend\.env','Frontend\node_modules','Frontend\dist')) {
+        if (Test-Path -LiteralPath (Join-Path $project $relative)) { throw "Resume is only for the pre-dependency failure. Existing artifact: $relative" }
+    }
+} elseif (Test-Path -LiteralPath $destination) {
+    throw 'Consolidated destination already exists. Use the appropriate resume mode or preserve and rename the directory before a fresh attempt.'
+}
+if (Test-Path -LiteralPath $evidence) { throw 'Evidence destination already exists.' }
+$oldEnvHash = (Get-FileHash -LiteralPath $oldEnv -Algorithm SHA256).Hash
+$flags = @('EDU41_REGISTRATION_ENABLED','EDU45_ACADEMIC_ENABLED','EDU47_HOLDS_ENABLED','EDU67_PERSISTENCE_ENABLED','EDU69_INSTITUTIONAL_ENABLED','EDU73_GRADE_GOVERNANCE_ENABLED','EDU75_FINAL_WORKFLOWS_ENABLED')
+New-Item -ItemType Directory -Path $evidence | Out-Null
+$stage = '00_SOURCE'
+function Invoke-Gate {
+    param([string]$Name,[string]$Exe,[string[]]$Arguments)
+    Write-Host "`n=== $Name ===" -ForegroundColor Cyan
+    $log = Join-Path $evidence "$Name.log"
+    # Native stderr is informational unless the executable exits nonzero.
+    $ErrorActionPreference = 'Continue'
+    & $Exe @Arguments 2>&1 | ForEach-Object { $_.ToString() } | Tee-Object -FilePath $log | Out-Host
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($code -ne 0) { throw "$Name failed (exit $code). Review $log" }
+    Write-Host "PASS: $Name" -ForegroundColor Green
+}
+function Test-Source {
+    $manifest = Join-Path $project 'SOURCE_SHA256.txt'
+    if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant() -ne '__CONSOLIDATED_MANIFEST_SHA256__') { throw 'Source manifest SHA256 mismatch.' }
+    $count = 0
+    $seen = @{}
+    foreach ($line in (Get-Content -LiteralPath $manifest)) {
+        if ($line -notmatch '^([0-9a-f]{64})  (.+)$') { throw 'Malformed source manifest.' }
+        $hash = $Matches[1]; $relative = $Matches[2]
+        if ($relative -match '(^|[\\/])\.\.([\\/]|$)' -or [IO.Path]::IsPathRooted($relative)) { throw 'Unsafe manifest path.' }
+        if ($seen.ContainsKey($relative)) { throw 'Duplicate manifest path.' }; $seen[$relative] = $true
+        $file = Join-Path $project $relative
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing source: $relative" }
+        if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash) { throw "Source mismatch: $relative" }
+        $count++
+    }
+    if ($count -ne [int]"__SOURCE_COUNT__") { throw "Unexpected source manifest count: $count" }
+    Write-Host "PASS: $count source hashes" -ForegroundColor Green
+}
+function Invoke-RuntimePreflight {
+    foreach ($flag in $flags) { [Environment]::SetEnvironmentVariable($flag,'1','Process') }
+    $env:EDU65_TRANSFER_WRITES_ENABLED = '0'
+    Push-Location (Join-Path $project 'Backend')
+    try {
+        Invoke-Gate '05_django_check' $python @('manage.py','check')
+        Invoke-Gate '05_oracle_app_readonly' $python @('scripts/phase50_app_preflight.py','--stage','34')
+        if (-not (Select-String -LiteralPath (Join-Path $evidence '05_oracle_app_readonly.log') -Pattern 'PASS: PHASE50_APP_ACCOUNT_READ_ONLY' -Quiet)) { throw 'Read-only Oracle gate marker missing.' }
+        # Check the actual copied configuration without printing secrets or connection strings.
+        $configCheck = @'
+import os
+os.environ.setdefault('DJANGO_SETTINGS_MODULE','edusphere.settings')
+from django.conf import settings
+pairs = [('QUIZ_JUDGE_ENABLED','QUIZ_JUDGE_IMAGE','edusphere-quiz-judge:atlas-preview3'),('QUIZ_JUDGE_LIBRARIES_ENABLED','QUIZ_JUDGE_LIBRARIES_IMAGE','edusphere-quiz-judge:atlas-preview3-libs'),('QUIZ_JUDGE_DATA_SCIENCE_ENABLED','QUIZ_JUDGE_DATA_SCIENCE_IMAGE','edusphere-quiz-judge:atlas-preview3-ds')]
+for enabled,image,expected in pairs:
+    if not getattr(settings,enabled) or getattr(settings,image)!=expected:
+        raise SystemExit('REVIEW: '+enabled+' / '+image+' do not match the verified profile. Inspect the NEW Backend/.env locally.')
+if os.getenv('QUIZ_JUDGE_PRIVATE_VERDICT_HISTORY', 'false').strip().lower() == 'true' or any(getattr(settings, name, False) for name in ('QUIZ_JUDGE_ISOLATED_CASES','QUIZ_JUDGE_ISOLATED_DATA_SCIENCE_CASES','QUIZ_JUDGE_STRUCTURED_ASSESSMENTS','QUIZ_JUDGE_REDIS_URL','QUIZ_JUDGE_PRIVATE_VERDICT_HISTORY','AUTH_REDIS_URL','ADMIN_MFA_REQUIRED','PRODUCTION_TLS_REQUIRED','RC2D_LOCAL_STATE_PATH','RC2D_UPLOAD_SCAN_REQUIRED','RC2D_UPLOAD_SCANNER','RC2E_ASSIGNED_REVIEWS_ENABLED')):
+    raise SystemExit('REVIEW: optional execution, security and local-state features must remain disabled for this baseline gate. Inspect configuration locally.')
+print('PASS: all three verified profiles configured')
+print('PASS: optional execution, security and local-state features disabled')
+'@
+        $checkFile = Join-Path $evidence 'check_judge_config.py'
+        ('import sys' + [Environment]::NewLine + 'sys.path.insert(0, __import__("os").getcwd())' + [Environment]::NewLine + $configCheck) | Set-Content -LiteralPath $checkFile -Encoding UTF8
+        Invoke-Gate '05_judge_configuration' $python @($checkFile)
+    } finally { Pop-Location }
+}
+function Invoke-NativeRecovery {
+    param([string]$PriorEvidence)
+    $reportDirectory = Join-Path $evidence '06_native_gate'
+    Invoke-Gate '06_native_gate' $python @('scripts/resume_rc1_native.py','--rc2','--archive',$zip,'--expected-sha',$expected,'--prior-evidence',$PriorEvidence,'--report-directory',$reportDirectory,'--baseline-env',$oldEnv,'--source-count','__SOURCE_COUNT__','--backend-count','__BACKEND_COUNT__','--frontend-count','__FRONTEND_COUNT__','--vue-count','__VUE_COUNT__','--node',$node)
+    $receipt = Get-Content -LiteralPath (Join-Path $reportDirectory 'recovery_summary.json') -Raw | ConvertFrom-Json
+    if ($receipt.status -ne 'PASS_NATIVE_RECOVERY' -or $receipt.legacy_judge_scenarios -ne 25 -or $receipt.modular_cases -ne 30 -or $receipt.isolated_case_outcomes -ne 26 -or $receipt.structured_and_policy_scenarios -ne 10 -or $receipt.total_native_outcomes -ne 110 -or $receipt.rc2a_scenarios -ne 15 -or $receipt.rc2c_scenarios -ne 4 -or $receipt.features_activated -ne $false) { throw 'Unexpected native gate receipt.' }
+    if ((Get-FileHash -LiteralPath $oldEnv -Algorithm SHA256).Hash -ne $oldEnvHash) { throw 'Original private configuration changed.' }
+    [PSCustomObject]@{status='PASS_BUILD_AND_PREFLIGHT';source_sha256=$expected;source_files=[int]"__SOURCE_COUNT__";backend_executions=[int]"__BACKEND_COUNT__";frontend_tests=[int]"__FRONTEND_COUNT__";vue_components=[int]"__VUE_COUNT__";installer_tests=6;recovery_tests=8;native_judge_tests=25;native_starter_cases=30;native_isolated_cases=26;native_structured_scenarios=10;native_rc2a_scenarios=15;native_rc2c_scenarios=4;total_native_outcomes=110;activation_tests=6;production_files=$receipt.production_files;oracle_app_readonly='PASS';owner_structural_check='NOT_RUN';oracle_concurrency='NOT_RUN';redis='NOT_RUN';live_ui='NOT_RUN';features_activated=$false;baseline_env_unchanged=$true;prior_evidence=$PriorEvidence} | ConvertTo-Json | Set-Content (Join-Path $evidence '07_summary.json') -Encoding UTF8
+}
+try {
+    if ($ResumeNativeFrom) {
+        $stage = 'VERIFY_EXISTING_BUILD'
+        Test-Source
+        Set-Location -LiteralPath $project
+        $node = (Get-Command node.exe -ErrorAction Stop).Source
+        $python = Join-Path $project '.venv\Scripts\python.exe'
+        if ((Get-FileHash -LiteralPath (Join-Path $project 'Backend\.env') -Algorithm SHA256).Hash -ne $oldEnvHash) { throw 'Current private configuration differs from protected baseline.' }
+        if (-not (Select-String -LiteralPath (Join-Path $ResumeNativeFrom '03_recovery_tests.log') -Pattern 'Ran 8 tests' -Quiet)) { throw 'Missing recovery test evidence.' }
+        $stage = '05_RUNTIME_PREFLIGHT'
+        Invoke-RuntimePreflight
+        $stage = '06_NATIVE_GATE'
+        Invoke-NativeRecovery $ResumeNativeFrom
+        Test-Source
+        Write-Host "`nPASS: RC2 CONSOLIDATED BUILD AND PREFLIGHT" -ForegroundColor Green
+        return
+    }
+    if ($ResumeExtractedSource -or $ResumeInstalledDependencies) {
+        Write-Host 'Resume: reverify existing extracted source; no re-extraction.' -ForegroundColor Cyan
+    } else {
+        Expand-Archive -LiteralPath $zip -DestinationPath $destination
+    }
+    Test-Source
+    'PASS: ZIP SHA256; __SOURCE_COUNT__ source hashes' | Set-Content (Join-Path $evidence '00_source.log')
+    Set-Location -LiteralPath $project
+    $stage = '01_TOOLCHAIN'
+    $node = (Get-Command node.exe -ErrorAction Stop).Source
+    $npm = (Get-Command npm.cmd -ErrorAction Stop).Source
+    $oldPython = Join-Path $Baseline '.venv\Scripts\python.exe'
+    $launcher = Get-Command py.exe -ErrorAction SilentlyContinue
+    if ($launcher) {
+        $basePython = & $launcher.Source -3.12 -c 'import sys; print(sys.executable)'
+        if ($LASTEXITCODE -ne 0) { $basePython = $null }
+    } else { $basePython = $null }
+    if (-not $basePython -and (Test-Path -LiteralPath $oldPython)) {
+        $basePython = & $oldPython -c 'import sys; print(sys._base_executable)'
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot locate baseline Python.' }
+    }
+    if (-not $basePython) { $basePython = (Get-Command python.exe -ErrorAction Stop).Source }
+    $basePython = [string]$basePython
+    Invoke-Gate '01_python' $basePython @('-c','import sys,struct; print(sys.version); assert sys.version_info[:2]==(3,12) and struct.calcsize(chr(80))==8')
+    Invoke-Gate '01_node' $node @('-e','console.log(process.version); const [major,minor]=process.versions.node.split(String.fromCharCode(46)).map(Number); if(!((major===22 && minor>=20)||(major===24 && minor>=12))) process.exit(1)')
+    Invoke-Gate '01_npm' $npm @('--version')
+    $stage = '02_DEPENDENCIES'
+    $python = Join-Path $project '.venv\Scripts\python.exe'
+    if ($ResumeInstalledDependencies) {
+        Write-Host 'Resume: retain installed Python and npm dependencies.' -ForegroundColor Cyan
+        Invoke-Gate '02_venv_check' $python @('-c','import sys,struct; assert sys.version_info[:2]==(3,12) and struct.calcsize(chr(80))==8 and sys.prefix!=sys.base_prefix; print(sys.version)')
+        Invoke-Gate '02_pip_check' $python @('-m','pip','check')
+        Push-Location (Join-Path $project 'Frontend')
+        try { Invoke-Gate '02_npm_tree' $npm @('ls','--all','--omit=optional') }
+        finally { Pop-Location }
+    } else {
+        Invoke-Gate '02_venv' $basePython @('-m','venv','.venv')
+        Invoke-Gate '02_pip' $python @('-m','pip','install','-r','Backend/requirements.txt')
+        Invoke-Gate '02_pip_check' $python @('-m','pip','check')
+        Push-Location (Join-Path $project 'Frontend')
+        try { Invoke-Gate '02_npm_ci' $npm @('ci','--include=optional','--no-audit','--no-fund') }
+        finally { Pop-Location }
+    }
+    # Run offline tests before copying private Oracle configuration.
+    $stage = '03_OFFLINE'
+    Invoke-Gate '03_installer_structure' $python @('scripts/test_install.py')
+    if (-not (Select-String -LiteralPath (Join-Path $evidence '03_installer_structure.log') -Pattern 'Ran 6 tests' -Quiet)) { throw 'Unexpected installer test count.' }
+    Invoke-Gate '03_backend' $python @('scripts/test_backend.py')
+    if (-not (Select-String -LiteralPath (Join-Path $evidence '03_backend.log') -Pattern 'Backend executions: __BACKEND_COUNT__ failed groups: \[\]' -Quiet)) { throw 'Unexpected backend regression count.' }
+    Invoke-Gate '03_recovery_tests' $python @('scripts/test_rc1e_recovery.py')
+    if (-not (Select-String -LiteralPath (Join-Path $evidence '03_recovery_tests.log') -Pattern 'Ran 8 tests' -Quiet)) { throw 'Unexpected recovery test count.' }
+    Invoke-Gate '03_activation_tests' $python @('scripts/test_rc2a_activation.py')
+    if (-not (Select-String -LiteralPath (Join-Path $evidence '03_activation_tests.log') -Pattern 'Ran 6 tests' -Quiet)) { throw 'Unexpected activation test count.' }
+    Invoke-Gate '03_python_compile' $python @('-m','compileall','-q','Backend','Database','scripts')
+    Push-Location (Join-Path $project 'Frontend')
+    try {
+        $tests = @(Get-ChildItem -File -Path '.\*.test.mjs','src\utils\*.test.mjs','src\services\*.test.mjs' | Sort-Object FullName | ForEach-Object { $_.FullName })
+        if ($tests.Count -eq 0) { throw 'No frontend tests discovered.' }
+        Invoke-Gate '03_frontend' $node (@('--test','--test-reporter=tap') + $tests)
+        # TAP is explicit and ASCII for summary counters, independent of TTY and console codepage.
+        $frontendLog = Join-Path $evidence '03_frontend.log'
+        foreach ($counter in @('tests __FRONTEND_COUNT__','pass __FRONTEND_COUNT__','fail 0','cancelled 0','skipped 0','todo 0')) {
+            $pattern = '^# ' + [regex]::Escape($counter) + '\s*$'
+            if (@(Select-String -LiteralPath $frontendLog -Pattern $pattern).Count -ne 1) { throw "Missing or ambiguous frontend TAP summary: $counter" }
+        }
+        Invoke-Gate '03_vue' $node @('validate_vue.mjs')
+        if (-not (Select-String -LiteralPath (Join-Path $evidence '03_vue.log') -Pattern 'PASS: __VUE_COUNT__ Vue SFCs' -Quiet)) { throw 'Unexpected Vue component count.' }
+        $stage = '04_PRODUCTION_BUILD'
+        # Vite embeds public frontend settings into the JS bundle. Never copy backend secrets here.
+        Copy-Item -LiteralPath '.env.example' -Destination '.env'
+        $env:VITE_API_BASE_URL = 'http://127.0.0.1:8002/api'
+        $env:VITE_API_TIMEOUT_MS = '20000'
+        Invoke-Gate '04_vite_build' $npm @('run','build')
+        if (-not (Test-Path -LiteralPath 'dist\index.html' -PathType Leaf)) { throw 'Production index missing.' }
+        $distRoot = (Resolve-Path 'dist').Path
+        $assets = @(Get-ChildItem -LiteralPath $distRoot -Recurse -File | ForEach-Object {
+            [PSCustomObject]@{path=$_.FullName.Substring($distRoot.Length+1).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+        })
+        ConvertTo-Json -InputObject $assets -Depth 4 | Set-Content (Join-Path $evidence '04_dist_inventory.json') -Encoding UTF8
+        Write-Host "PASS: $($assets.Count) production files" -ForegroundColor Green
+    } finally { Pop-Location }
+    $stage = '05_RUNTIME_PREFLIGHT'
+    Copy-Item -LiteralPath $oldEnv -Destination (Join-Path $project 'Backend\.env')
+    if ((Get-FileHash -LiteralPath (Join-Path $project 'Backend\.env') -Algorithm SHA256).Hash -ne $oldEnvHash) { throw 'Private configuration copy mismatch.' }
+    Invoke-RuntimePreflight
+    $stage = '06_NATIVE_GATE'
+    Invoke-NativeRecovery $evidence
+    $stage = '07_FINAL_INTEGRITY'
+    Test-Source
+    Write-Host "`nPASS: RC2 CONSOLIDATED BUILD AND PREFLIGHT" -ForegroundColor Green
+} catch {
+    Write-Warning "Gate stopped at $stage. Preserve this build and its logs. No automatic retry or rollback is performed."
+    throw
+} finally {
+    if ((Get-FileHash -LiteralPath $oldEnv -Algorithm SHA256).Hash -ne $oldEnvHash) { Write-Warning 'Original environment file changed during the gate; investigate locally.' }
+    Write-Host "PROJECT: $project"
+    Write-Host "EVIDENCE: $evidence"
+}

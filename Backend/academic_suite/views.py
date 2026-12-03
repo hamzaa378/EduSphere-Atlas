@@ -87,3 +87,10 @@ class AssignmentRecoveryReceipt(PrivateAcademicView):
     permission_classes=[IsStudent]
     def get(self,request,assignment_id):
         return success_response(data=services.assignment_receipt(request.user,assignment_id))
+
+
+class CourseReconciliation(PrivateAcademicView):
+    permission_classes=[IsInstructor | IsAdmin]
+    def get(self,request,offering_id):
+        from .reconciliation import reconcile
+        return success_response(data=reconcile(request.user,offering_id,request.query_params.get("after")))

@@ -11,9 +11,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 ROUTES = {
-    'STUDENT': ('/student/dashboard','/student/planner','/student/performance','/web-studio'),
-    'INSTRUCTOR': ('/instructor/dashboard','/instructor/grading-center','/question-bank','/web-studio'),
-    'ADMIN': ('/admin/dashboard','/admin/reports','/admin/readiness','/web-studio'),
+    'STUDENT': ('/student/dashboard','/student/planner','/student/performance','/profile','/web-studio'),
+    'INSTRUCTOR': ('/instructor/dashboard','/instructor/grading-center','/question-bank','/profile','/web-studio'),
+    'ADMIN': ('/admin/dashboard','/admin/reports','/admin/readiness','/profile','/web-studio'),
 }
 
 def main():
@@ -44,6 +44,9 @@ def main():
             page.on('pageerror',lambda _:errors.append(1))
             page.goto(base+'/login',wait_until='domcontentloaded')
             page.locator('#username').fill(username);page.locator('#password').fill(password)
+            if a.role=='ADMIN' and page.locator('#otp').count():
+                code=getpass.getpass('Administrator MFA code (blank if disabled): ')
+                if code:page.locator('#otp').fill(code)
             page.locator('button[type=submit]').click();page.wait_for_url(base+ROUTES[a.role][0])
             page.locator('main#edusphere-main-content').wait_for(state='visible');record('Role-specific sign-in',True)
             targets=list(ROUTES[a.role])
@@ -59,6 +62,10 @@ def main():
                     exact=urlsplit(page.url).path==path
                     bounds=page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2')
                     record(f'{width}px {path}',exact and bounds and len(errors)==before and main.inner_text().strip()!='')
+            denied='/student/dashboard' if a.role!='STUDENT' else '/admin/dashboard'
+            page.goto(base+denied,wait_until='domcontentloaded')
+            page.wait_for_function('(path) => location.pathname !== path',arg=denied,timeout=30000)
+            record('Other-role dashboard navigation denied',urlsplit(page.url).path!=denied)
             page.set_viewport_size({'width':1280,'height':800})
             page.goto(base+ROUTES[a.role][0]);page.locator('main#edusphere-main-content').wait_for(state='visible')
             page.keyboard.press('Tab')

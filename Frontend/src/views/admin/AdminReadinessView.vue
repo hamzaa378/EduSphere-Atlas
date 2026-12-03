@@ -1,16 +1,27 @@
 <script setup>
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, watch, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
+import { auth } from '../../stores/auth.js'
 import { api } from '../../services/api.js'
 import { getAuthEpoch } from '../../services/http.js'
 import { buildInstitutionReadiness, readinessCsv } from '../../utils/phase35Readiness.js'
 
 import { operationalFindings } from '../../utils/phase56Portfolio.js'
 const findings=ref(null)
+const course=ref(''),gradePage=ref(null),gradeError=ref(''),gradeBusy=ref(false)
+let gradeGeneration=0
+async function reconcile(after=null){
+ if(gradeBusy.value||!/^\d+$/.test(course.value)||Number(course.value)<1)return
+ const oid=course.value,g=++gradeGeneration,epoch=getAuthEpoch(),current=()=>active&&g===gradeGeneration&&epoch===getAuthEpoch()&&oid===course.value
+ gradeBusy.value=true;gradeError.value='';gradePage.value=null
+ try{const value=await api.academicSuite.reconciliation(oid,after);if(current())gradePage.value=value}catch(e){if(current())gradeError.value=e.message||'Unable to reconcile course.'}finally{if(g===gradeGeneration)gradeBusy.value=false}
+}
+function resetGrade(){gradeGeneration++;gradePage.value=null;gradeError.value='';gradeBusy.value=false}
 const loading=ref(false), error=ref(''), report=ref(null)
 const reviewOnly=computed(()=>report.value?.checks?.filter(x=>x.status!=='PASS')||[])
 let generation=0, active=true, reportEpoch=-1
-onBeforeUnmount(()=>{active=false;generation++})
+onBeforeUnmount(()=>{active=false;generation++;resetGrade()})
+watch(()=>auth.state.user,()=>{generation++;report.value=null;findings.value=null;reportEpoch=-1;resetGrade()},{flush:'sync'})
 async function load(){
   const current=++generation, epoch=getAuthEpoch()
   const valid=()=>active&&current===generation&&epoch===getAuthEpoch()
@@ -40,6 +51,7 @@ onMounted(load)
     <div class="notice notice-info" role="note">Not a deployment certificate. Database backup/restore, grading, permission testing, performance, SSO, accessibility and disaster recovery require independent verification.</div>
     <p v-if="error" class="notice notice-error" role="alert">{{error}}</p>
     <p v-if="loading" role="status">Loading authorized operational metadata…</p>
+    <section class="readiness-panel"><h2>Security and official-grade review</h2><p>Review security configuration and scan readiness in <RouterLink to="/profile">Profile &amp; access</RouterLink>. Reconcile an authorized course before publication; this report makes no writes.</p><form @submit.prevent="reconcile()"><label>Course offering ID<input v-model="course" @input="resetGrade" class="input" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="10" required :disabled="gradeBusy"/></label><button class="btn btn-soft" :disabled="gradeBusy">Review first page</button></form><p v-if="gradeError" role="alert">{{gradeError}}</p><div v-if="gradePage" role="status">{{gradePage.students.length}} enrollments on this page · {{gradePage.students.filter(row=>!row.ready).length}} blocked</div><div v-if="gradePage" class="table-scroll" tabindex="0" aria-label="Grade reconciliation results"><table><thead><tr><th>Enrollment</th><th>Published grade</th><th>Readiness</th><th>Blocking discrepancies</th></tr></thead><tbody><tr v-for="row in gradePage.students" :key="row.enrollment_id"><td>{{row.enrollment_id}}</td><td>{{row.published_grade??'Not published'}}</td><td>{{row.ready?'Ready':'Review required'}}</td><td>{{row.blockers.join(', ')||'None'}}</td></tr></tbody></table></div><button v-if="gradePage?.next_after" type="button" class="btn btn-soft" :disabled="gradeBusy" @click="reconcile(gradePage.next_after)">Next 50 enrollments</button></section>
     <template v-if="report">
       <div class="readiness-banner" role="status"><strong>Automated status: {{report.status.replaceAll('_',' ')}}</strong><span>{{reviewOnly.length}} automated item(s) need review. {{report.external.length}} external release gates remain unverified.</span></div>
       <div class="readiness-grid">

@@ -1,0 +1,26 @@
+# RC2-B — Academic integrity and security extension
+
+Protected native baseline: consolidated RC1. RC2-B extends RC2-A, leaves Migration 34 and the existing Docker worker unchanged, and does not enable experimental judge modes or Redis admission.
+
+## Academic integrity
+
+- Staff-only `GET /api/academic-suite/offerings/<id>/reconciliation/?after=<enrollment_id>` returns up to 50 enrollments, with at most 200 components and 10,000 joined cells. Bound parameters scope all evidence to the requested offering and enrollment. This is a read-only discrepancy report, not a course-wide snapshot across pages.
+- Official assignment links must point to the same student and component and a submitted/non-draft version. Deliberately selected older submissions and review scores different from official marks are advisory; an offline/non-submitter mark with no digital evidence is advisory, but a recorded mark with digital submissions and no link blocks publication. Missing weighted marks are blockers, never automatically zeroed.
+- Official quiz evidence follows the existing best eligible attempt policy (score descending, attempt number and identifier descending). Pending attempts, unreleased best grades, inconsistent recorded marks/maxima, and invalid or inconsistent question-grade totals block publication for weighted quiz components. No hidden input or answer keys are projected. This does not prove the full randomized question-set membership for legacy records.
+- Grade scale is checked for valid bands, unique codes and contiguous coverage at .01 percentage resolution; weights must total 100. Weighted percentages are rounded half-up, matching Oracle ROUND for nonnegative grades. The registrar preview checks the independently calculated value against the Oracle procedure's result.
+- Administrator publication locks the enrollment, rechecks evidence and expected percentage/grade, calls the existing procedure, and rechecks before commit. The legacy direct publication route is disabled even if the governance flag is off. Existing grades must use the amendment workflow. No automatic repair or grade publication.
+- First mark recording rechecks component/enrollment/ownership/submission under lock, and checks the context after the write. The original mark and its audit record commit together. Amendment requests/decisions recheck enrollment, component and bounds; published recalculation is checked before and after using the reconciliation engine. Existing amendment reason records are retained, and a compact decision audit event is added. Same-enrollment lock order is shared with quiz grading; native multi-session acceptance is pending.
+- Student official quiz result/review/list routes require release; component marks and derived course percentages require the exact synchronized best eligible released attempt, with mark visibility enabled and the retake/close gate satisfied. Practice per-attempt behavior is unchanged. The change can hide previously visible provisional marks by design.
+- Quiz grading configuration snapshots are checked independently of optional private verdict history, with refreshed enrollment context after locking.
+
+## Security extension
+
+- Atomic process-local sliding-window authentication admission: login 10/minute per remote IP and per normalized username; 600/minute global. Refresh 30/minute/IP, 1800/minute global. Signup 5/hour/IP, 300/hour global. Bounded active identity map (10,000 keys), no live key eviction. Unknown usernames still perform a password hash verification. Forwarded IP headers are ignored. Strict text credential fields prevent numeric coercion around username limiting. Known oversized authentication POST bodies rejected before parsing (16 KiB).
+- Inactive/suspended/withdrawn student profiles cannot establish authenticated academic principals; graduated profiles remain eligible for historical records when the account itself is active. Material creation explicitly requires instructor role in the view in addition to existing service authorization.
+- These are process-local anti-abuse controls, not a distributed firewall. Multi-worker or multi-host deployments require an independently configured shared rate limiter / gateway, TLS, trusted proxy configuration, request body enforcement and monitoring. No complete penetration test, distributed brute-force guarantee, dependency CVE scan, or exhaustive object-level audit was performed.
+
+## Native acceptance
+
+`Backend/scripts/rc2b_oracle_transaction_check.py` requires explicit staging confirmation and enrollment ID. It opens two distinct app-account Oracle sessions, verifies NOWAIT contention and acquisition after rollback, and closes both sessions without DML or DDL. This tests the lock primitive, not the full concurrent grade recording, amendment, or publication workflow. Run only on a staging database at a quiet time. The prepared runner has not been executed against native Oracle here.
+
+Before consolidated RC2 acceptance: native Oracle reconciliation queries, full multi-session grade workflows on disposable staging records, all prior native judge gates, Redis, browser and remaining privilege/authorization tests. No schema or Docker rebuild needed for this checkpoint.

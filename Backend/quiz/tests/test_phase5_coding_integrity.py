@@ -97,7 +97,7 @@ class AutoGraderPhase5Tests(unittest.TestCase):
         done = types.SimpleNamespace(returncode=0, stdout=json.dumps(report))
         with patch.dict(sys.modules, {'django':fake_django, 'django.conf':fake_conf}), \
                 patch.object(client.shutil, 'which', return_value='/usr/bin/docker'), \
-                patch.object(client.subprocess, 'run', return_value=done):
+                patch.object(client, 'bounded_run', return_value=done):
             return client.evaluate_code(json.dumps({'languages':['python'],'tests':CASES}),
                 json.dumps({'language':'python','code':PYTHON}), max_marks)
 

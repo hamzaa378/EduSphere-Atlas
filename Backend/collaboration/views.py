@@ -133,3 +133,32 @@ class TeamArchiveView(APIView):
 
     def post(self, request, team_id):
         return success_response(data=svc.archive_team(request.user, team_id))
+
+
+class TopicReadView(APIView):
+    authentication_classes=[LMSJWTAuthentication]
+    permission_classes=[IsStudent | IsInstructor | IsAdmin]
+    def post(self,request,offering_id,post_id):
+        from .rc2d_topics import acknowledge
+        return success_response(data=acknowledge(request.user,offering_id,post_id))
+
+class AssignedReviewListView(APIView):
+    authentication_classes=[LMSJWTAuthentication]
+    permission_classes=[IsStudent | IsInstructor]
+    def get(self,request,offering_id):
+        from .assigned_reviews import page
+        return success_response(data=page(request.user,offering_id,request.query_params.get('before')))
+
+class AssignedReviewCreateView(APIView):
+    authentication_classes=[LMSJWTAuthentication]
+    permission_classes=[IsInstructor]
+    def post(self,request,offering_id):
+        from .assigned_reviews import assign
+        return success_response(data=assign(request.user,offering_id,request.data),status_code=201)
+
+class AssignedReviewActionView(APIView):
+    authentication_classes=[LMSJWTAuthentication]
+    permission_classes=[IsStudent | IsInstructor]
+    def post(self,request,offering_id,review_id):
+        from .assigned_reviews import decide
+        return success_response(data=decide(request.user,offering_id,review_id,request.data))

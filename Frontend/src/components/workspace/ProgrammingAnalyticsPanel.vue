@@ -4,6 +4,7 @@ import { auth } from '../../stores/auth.js'
 import { getAuthEpoch } from '../../services/http.js'
 import { api } from '../../services/api.js'
 import { programmingColumns, programmingRows, programmingCsv, outcomePercent } from '../../utils/programmingAnalytics.js'
+import PrivateVerdictHistory from "./PrivateVerdictHistory.vue"
 import DataTable from '../DataTable.vue'
 import SectionCard from '../SectionCard.vue'
 const props=defineProps({offeringId:{type:Number,required:true}})
@@ -49,5 +50,6 @@ function download(){
       </DataTable>
       <p class="studio-radar-note">{{report.note}} Export includes all loaded rows matching the scope, independent of table pagination or search.</p>
     </template>
+    <PrivateVerdictHistory :offering-id="offeringId" />
   </SectionCard>
 </template>

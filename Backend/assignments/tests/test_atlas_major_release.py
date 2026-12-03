@@ -56,7 +56,7 @@ class StoreValidationTests(unittest.TestCase):
         with self.assertRaises(ValidationError):prepare_submission('CODE','print(1)','python',FakeUpload())
 
     def test_file_binary_is_preserved_and_bounded(self):
-        content=b'\x00\xfftest\x00'
+        content=b'%PDF-1.4\n\x00\xfftest\n%%EOF'
         out=prepare_submission('FILE',uploaded_file=FakeUpload(content,'sample.pdf'))
         self.assertEqual(out['file_bytes'],content)
         self.assertEqual(out['file_name'],'sample.pdf')
@@ -88,7 +88,7 @@ class ServiceContractTests(unittest.TestCase):
                       'tests':[{'input':'4','expected_output':'16','weight':1,'hidden':True}]})}),
               'parse_config':lambda raw:json.loads(raw),'validate_submission':lambda answer,allowed:answer,
               'evaluate_code':Mock(return_value=(Decimal('7.50'),False,'Passed 3/4 test cases')),
-              'prepare_submission':prepare_submission,'json':json,
+              'prepare_submission':prepare_submission,'json':json,'Decimal':Decimal,
               'validate_key':lambda key:key,'payload_digest':lambda submission:'a'*64,
               'replay_result':lambda record,digest:record,
               'get_idempotent_submission':Mock(return_value=None),
@@ -120,6 +120,23 @@ class ServiceContractTests(unittest.TestCase):
         self.assertEqual(env['create_submission'].call_args.kwargs['is_practice'],True)
         self.assertFalse(env['get_component'].called)
         env['evaluate_code'].assert_called_once()
+
+    def test_changed_config_after_judge_rejects_submission(self):
+        env=self.base(); original=env['get_coding_config'].return_value
+        env['get_coding_config'].side_effect=[original,{'coding_config':'changed'}]
+        with self.assertRaises(BusinessRuleError):method('submit_assignment',env)(13,7,'STUDENT',28,'CODE','print(2)','python')
+        env['create_submission'].assert_not_called()
+
+    def test_private_case_evidence_not_returned_to_student(self):
+        env=self.base()
+        def grade(*args,instructor_diagnostics):
+            instructor_diagnostics.append(dict(case_number=1,hidden=True,weight=1,outcome='pass',earned_weight=1))
+            return Decimal('10'),True,'Passed 1/1 test cases.'
+        env['evaluate_code'].side_effect=grade
+        with patch.dict(os.environ,{'QUIZ_JUDGE_PRIVATE_VERDICT_HISTORY':'true'}),patch('quiz.verdict_history.append_history') as append:
+            result=method('submit_assignment',env)(13,7,'STUDENT',28,'CODE','print(2)','python')
+        append.assert_called_once();self.assertEqual(append.call_args.args[2],{'assignment_id':28,'student_id':7,'version':2})
+        self.assertNotIn('case_number',str(result));self.assertNotIn('hidden',str(result))
 
     def test_governance_enabled_blocks_official_member_before_writes(self):
         env=self.base(); fn=method('submit_assignment',env)

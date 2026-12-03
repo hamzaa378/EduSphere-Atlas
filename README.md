@@ -35,7 +35,19 @@ docs/            Setup and release scope
 
 ## Release status
 
-**v1.0.0-rc.1** — [Consolidated RC1](docs/RC1_CONSOLIDATED.md). Cumulative RC1-A–E source; Windows and native acceptance pending. Preview 7 remains the protected working installation. Experimental execution and Redis admission remain disabled.
+**v1.0.0-rc.2** — [Consolidated RC2](docs/RC2_CONSOLIDATED.md). Cumulative RC2-A–E source; RC1 remains the protected Windows baseline. The expanded 110-outcome native programming gate and separate Oracle, Redis, browser and security gates require native execution. Experimental features remain disabled.
+
+**v1.0.0-rc.2e** — [Workflow integration and acceptance preparation](docs/RC2E_INTEGRATION_AND_ACCEPTANCE.md). Assigned discussion peer reviews, validated rubric reuse, readiness dashboard and coordinated acceptance.
+
+**v1.0.0-rc.2d** — [Learning and operational security](docs/RC2D_LEARNING_AND_SECURITY.md). Learning-path recommendations, private verdict reporting, optional operational state and upload scanning, absolute session lifetimes.
+
+**v1.0.0-rc.2c** — [Security extension and staging acceptance](docs/RC2_C.md). Shared authentication admission, administrator TOTP, account-lock session lifecycle, role/method regression matrix, bounded upload screening, trusted TLS ingress and native acceptance tools. RC1 remains protected; new shared controls are opt-in.
+
+**v1.0.0-rc.2b** — [Academic integrity and security extension](docs/RC2_B.md). Official assignment/quiz reconciliation, registrar publication and amendment gates, strict official quiz visibility, atomic local authentication admission and native lock-check tooling. RC1 remains protected; no schema or image changes.
+
+**v1.0.0-rc.2a** — [Programming assessment security and staged activation](docs/RC2_A.md). Bounded host transport, Python and Ruby function adapters, SQLite hardening, optional private audit evidence, stale grading snapshot checks, and native timing/Redis acceptance preparation. RC1 remains protected; no automatic activation or schema/image changes.
+
+**v1.0.0-rc.1** — [Consolidated RC1](docs/RC1_CONSOLIDATED.md). Cumulative RC1-A–E source; Windows build and 91 native programming outcomes passed, with basic frontend operation user-confirmed. RC1 is the protected working installation; Preview 7 remains the rollback installation. Experimental execution and Redis admission remain disabled.
 
 **v1.0.0-rc.1e** — [Structured authoring, student practice, verdict and gradebook triage, browser smoke and recovery tooling](docs/RC1_E.md). Source checkpoint; experimental modes remain disabled and native acceptance is pending.
 

@@ -80,9 +80,16 @@ def _topic_page(offering_id, before=None):
     return {'topics': page, 'next_before': int(page[-1]['post_id']) if len(rows)>50 else None}
 
 
+def _annotate_read_status(user,offering_id,rows):
+    from collaboration.rc2d_topics import annotate
+    annotate(user,offering_id,rows)
+
+
 def topic_page(user, offering_id, before=None):
     offering_access(user, offering_id)
-    return _topic_page(offering_id, before)
+    page=_topic_page(offering_id, before)
+    _annotate_read_status(user,offering_id,page['topics'])
+    return page
 
 
 def search_topics(user, offering_id, *, query='', kind='ALL', status='ALL', order='newest', unanswered=False, cursor=None):
@@ -120,6 +127,7 @@ def search_topics(user, offering_id, *, query='', kind='ALL', status='ALL', orde
         FROM {table('EDU15_POST')} p JOIN {table('LMS_USER')} u ON u.USER_ID=p.AUTHOR_USER_ID
         WHERE {' AND '.join(clauses)} ORDER BY p.POST_ID {direction} FETCH FIRST 51 ROWS ONLY''', tuple(params))
     page = rows[:50]
+    _annotate_read_status(user,oid,page)
     return {'topics':page,'next_cursor':int(page[-1]['post_id']) if len(rows)>50 else None}
 
 
@@ -134,6 +142,7 @@ def post_overview(user, offering_id):
           FROM {table('EDU15_POST')} p JOIN {table('LMS_USER')} u ON u.USER_ID=p.AUTHOR_USER_ID
           WHERE p.OFFERING_ID=? AND p.PARENT_POST_ID IN ({binds})
           ORDER BY p.POST_ID DESC FETCH FIRST 200 ROWS ONLY''', (positive(offering_id), *ids))
+    _annotate_read_status(user,offering_id,page['topics'])
     return {'posts': page['topics'] + replies, 'next_topic_before': page['next_before']}
 
 
@@ -161,25 +170,32 @@ def thread_page(user, offering_id, post_id, after=None):
 def create_post(user, offering_id, payload):
     offering_access(user, offering_id, write=True)
     with oracle_transaction():
+        if not isinstance(payload,dict):raise ValidationError('Discussion payload must be an object.')
+        peer=payload.get('peer_feedback',False)
+        if type(peer) is not bool:raise ValidationError('Invalid peer feedback option.')
         parent = payload.get('parent_post_id')
         if parent == '':
             parent = None
         if parent not in (None, ''):
             parent = positive(parent, 'parent_post_id')
-            root = fetch_one(f'''SELECT POST_ID, PARENT_POST_ID, POST_KIND, POST_STATUS
+            root = fetch_one(f'''SELECT POST_ID, PARENT_POST_ID, POST_KIND, POST_STATUS, AUTHOR_USER_ID
                 FROM {table('EDU15_POST')} WHERE POST_ID=? AND OFFERING_ID=? FOR UPDATE''', (parent, positive(offering_id)))
             if not root or root['parent_post_id'] is not None:
                 raise ValidationError('Replies must belong to a topic in this class.')
             if root['post_status'] == 'LOCKED':
                 raise BusinessRuleError('This topic is locked.')
+            if peer and (role(user)!='STUDENT' or root['post_kind']!='DISCUSSION' or int(root['author_user_id'])==int(user.user_id)):
+                raise PermissionDeniedError('Peer feedback requires another participant’s public discussion.')
             kind = root['post_kind']
             title = None
         else:
+            if peer:raise ValidationError('Peer feedback must reply to a public discussion.')
             kind = str(payload.get('post_kind') or 'DISCUSSION').upper()
             if kind not in ('DISCUSSION', 'QNA'):
                 raise ValidationError('post_kind must be DISCUSSION or QNA.')
             title = content(payload.get('title'), 'title', 160)
-        body = content(payload.get('body'), 'body', 4000)
+        body = content(payload.get('body'), 'body', 3980 if peer else 4000)
+        if peer:body='Peer feedback: '+body
         quota=fetch_one(f'''SELECT COUNT(*) AS N FROM {table('EDU15_POST')}
              WHERE OFFERING_ID=? AND AUTHOR_USER_ID=? AND CREATED_AT > SYSTIMESTAMP - INTERVAL '1' DAY''',
              (positive(offering_id),user.user_id))
@@ -195,12 +211,19 @@ def set_topic_status(user, post_id, status):
     status = str(status or '').upper()
     if status not in ('OPEN', 'RESOLVED', 'LOCKED'):
         raise ValidationError('Invalid topic status.')
-    root = fetch_one(f'''SELECT OFFERING_ID, PARENT_POST_ID FROM {table('EDU15_POST')} WHERE POST_ID=?''', (positive(post_id),))
-    if not root or root['parent_post_id'] is not None:
-        raise NotFoundError('Discussion topic not found.')
-    offering_access(user, root['offering_id'], instructor=True)
-    execute(f'''UPDATE {table('EDU15_POST')} SET POST_STATUS=?,UPDATED_AT=SYSTIMESTAMP
-        WHERE POST_ID=? AND PARENT_POST_ID IS NULL''', (status, positive(post_id)))
+    pid=positive(post_id)
+    root=fetch_one(f'''SELECT OFFERING_ID,PARENT_POST_ID FROM {table('EDU15_POST')} WHERE POST_ID=?''',(pid,))
+    if not root or root['parent_post_id'] is not None:raise NotFoundError('Discussion topic not found.')
+    offering_access(user,root['offering_id'],instructor=True)
+    with oracle_transaction():
+        locked=fetch_one(f'''SELECT OFFERING_ID,PARENT_POST_ID,POST_STATUS FROM {table('EDU15_POST')} WHERE POST_ID=? AND OFFERING_ID=? FOR UPDATE''',(pid,root['offering_id']))
+        if not locked or locked['parent_post_id'] is not None:raise NotFoundError('Discussion topic not found.')
+        offering_access(user,locked['offering_id'],instructor=True)
+        if locked['post_status']!=status:
+            changed=execute(f'''UPDATE {table('EDU15_POST')} SET POST_STATUS=?,UPDATED_AT=SYSTIMESTAMP WHERE POST_ID=? AND OFFERING_ID=? AND PARENT_POST_ID IS NULL''',(status,pid,locked['offering_id']))
+            if changed!=1:raise BusinessRuleError('Discussion changed. Reload.')
+            from core.audit import log_activity
+            log_activity(user.user_id,'DISCUSSION_MODERATED',f'Topic {pid}: {locked["post_status"]} -> {status}')
     return {'status': status}
 
 

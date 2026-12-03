@@ -230,7 +230,7 @@ class GradeService:
             maximum = Decimal(str(component['max_marks']))
         except (InvalidOperation, TypeError, ValueError) as exc:
             raise ValidationError('Assessment maximum is not configured correctly.') from exc
-        if not maximum.is_finite() or maximum < 0 or marks_number > maximum:
+        if not maximum.is_finite() or maximum <= 0 or marks_number > maximum:
             raise ValidationError('Mark exceeds the assessment maximum or is invalid.')
         if graded_submission_id not in (None, ''):
             validate_positive_integer(graded_submission_id, 'graded_submission_id')
@@ -241,6 +241,8 @@ class GradeService:
             ):
                 raise ValidationError('Submission must belong to the same student and assignment component.')
 
+        if enrollment['enrollment_status'] not in ('ENROLLED','COMPLETED'):
+            raise BusinessRuleError('Enrollment is not eligible for official marks.')
         # A quiz component's STUDENT_MARK is derived from its highest graded
         # attempt; independent manual writes here would corrupt that policy.
         # Instructors should use the quiz grading/review endpoint instead.
@@ -254,8 +256,17 @@ class GradeService:
         # pipeline remains separate and is not routed through this endpoint.
         with oracle_transaction():
             # Serialize first-entry writers on the enrollment row.
-            fetch_one(f"SELECT ENROLLMENT_ID FROM {_t('ENROLLMENT')} "
-                      "WHERE ENROLLMENT_ID=? FOR UPDATE", (enrollment_id,))
+            if not fetch_one(f"SELECT ENROLLMENT_ID FROM {_t('ENROLLMENT')} "
+                      "WHERE ENROLLMENT_ID=? FOR UPDATE", (enrollment_id,)):
+                raise NotFoundError("Enrollment not found.")
+            locked_component=get_component_context(component_id)
+            locked_enrollment=get_enrollment_context(enrollment_id)
+            if locked_component!=component or locked_enrollment!=enrollment:
+                raise BusinessRuleError("Assessment or enrollment changed. Reload.")
+            if user_role==Roles.INSTRUCTOR and not instructor_owns_offering(instructor_id,component["offering_id"]):
+                raise PermissionDeniedError("Instructor is not assigned to this offering.")
+            if graded_submission_id not in (None,'') and not submission_belongs_to_mark(int(graded_submission_id),component_id,int(enrollment['student_id'])):
+                raise ValidationError("Submission is no longer eligible for this mark.")
             existing = fetch_one(f"SELECT MARK_ID FROM {_t('STUDENT_MARK')} "
                                  "WHERE COMPONENT_ID=? AND ENROLLMENT_ID=?",
                                  (component_id, enrollment_id))
@@ -266,19 +277,20 @@ class GradeService:
             result = record_mark(
                 component_id,
                 enrollment_id,
-                float(marks_number),
+                marks_number,
                 int(user_id),
                 graded_submission_id,
             )
 
-        log_activity(
-            user_id=user_id,
-            activity_type=ActivityTypes.MARK_RECORDED,
-            activity_description=(
-                f"Mark recorded for component {component_id} "
-                f"and enrollment {enrollment_id}"
-            ),
-        )
+            if get_component_context(component_id)!=component or get_enrollment_context(enrollment_id)!=enrollment:
+                raise BusinessRuleError("Assessment or enrollment changed during mark recording.")
+            log_activity(
+                user_id=user_id,
+                activity_type=ActivityTypes.MARK_RECORDED,
+                activity_description=(
+                    f"Mark recorded for component {component_id} and enrollment {enrollment_id}; marks={marks_number}; submission={graded_submission_id}"
+                ),
+            )
         return result
 
     @staticmethod
@@ -306,16 +318,6 @@ class GradeService:
                     "Instructor is not assigned to this offering."
                 )
 
-        from django.conf import settings
-        if getattr(settings,"EDU73_GRADE_GOVERNANCE_ENABLED",False):
-            raise BusinessRuleError("Initial publication requires administrator approval in University Center. Existing grades use the correction workflow.")
-        result = publish_grade(enrollment_id)
-
-        log_activity(
-            user_id=user_id,
-            activity_type=ActivityTypes.GRADE_PUBLISHED,
-            activity_description=(
-                f"Course grade published for enrollment {enrollment_id}"
-            ),
-        )
-        return result
+        # Stage34 uses registrar approval; this legacy endpoint must not
+        # become a bypass when a deployment flag is accidentally disabled.
+        raise BusinessRuleError("Use administrator approval in University Center. Existing grades use the correction workflow.")

@@ -68,7 +68,7 @@ def main():
     for field in ('archive','prior-evidence','report-directory','baseline-env'):p.add_argument('--'+field,type=Path,required=True)
     p.add_argument('--expected-sha',required=True)
     for field in ('source-count','backend-count','frontend-count','vue-count'):p.add_argument('--'+field,type=int,required=True)
-    p.add_argument('--node',default='node');p.add_argument('--verify-only',action='store_true');a=p.parse_args()
+    p.add_argument('--node',default='node');p.add_argument('--verify-only',action='store_true');p.add_argument('--rc2',action='store_true');a=p.parse_args()
     if a.report_directory.exists():p.error('Fresh report directory required.')
     new_env=ROOT/'Backend'/'.env';old_env=a.baseline_env.resolve()
     if old_env==new_env.resolve() or not old_env.is_file() or not new_env.is_file() or sha(old_env)!=sha(new_env):p.error('Current and separate protected baseline configurations must match; inspect locally, do not overwrite.')
@@ -79,7 +79,12 @@ def main():
     if a.verify_only:
         a.report_directory.mkdir(parents=True,exist_ok=False)
         (a.report_directory/'summary.json').write_text(json.dumps({**before,'status':'PASS_VERIFY_ONLY_NATIVE_NOT_RUN'},indent=2),encoding='utf-8');return 0
-    summary=run_gate(a.report_directory.resolve(),a.node)
+    if a.rc2:
+        for filename,marker in [('03_recovery_tests.log','Ran 8 tests'),('03_activation_tests.log','Ran 6 tests')]:
+            if marker not in read_log(safe(a.prior_evidence,filename)):raise ValueError('Missing RC2 gate evidence: '+filename)
+        from test_rc2_native_gate import run_gate as rc2_gate
+        summary=rc2_gate(a.report_directory.resolve(),a.node)
+    else:summary=run_gate(a.report_directory.resolve(),a.node)
     after=verify(*args)
     if before!=after or sha(old_env)!=env_digest or sha(new_env)!=env_digest:raise RuntimeError('Source, assets or private configuration changed during native recovery.')
     (a.report_directory/'recovery_summary.json').write_text(json.dumps({**summary,**{k:v for k,v in after.items() if k!='assets'},'status':'PASS_NATIVE_RECOVERY','prior_portable_results_reused':True,'private_config_unchanged':True},indent=2),encoding='utf-8')

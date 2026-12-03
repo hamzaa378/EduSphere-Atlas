@@ -11,7 +11,8 @@ import subprocess
 import uuid
 import time
 from quiz.project_bundle import unpack
-from quiz.structured_assessment import normalize_structured, prepare_answer
+from quiz.bounded_transport import bounded_run
+from quiz.structured_assessment import normalize_structured, prepare_answer, canonical
 from quiz.verdict_summary import attach_verdict_counts
 from quiz.judge.comparison import validate_comparison, advanced_matches
 from decimal import Decimal, ROUND_HALF_UP
@@ -85,10 +86,10 @@ def _run_sandbox_unlimited(image, ds, payload, timeout, *, max_response):
     name = 'edusphere-judge-' + uuid.uuid4().hex
     try:
         # Windows default console encodings must never corrupt Unicode test inputs.
-        proc = subprocess.run(_docker_command(image, ds, name),
+        proc = bounded_run(_docker_command(image, ds, name),
                               input=json.dumps(payload, ensure_ascii=False, separators=(',', ':')),
                               encoding='utf-8', errors='strict', capture_output=True,
-                              timeout=timeout, check=False)
+                              timeout=timeout, check=False, max_response=max_response)
     except subprocess.TimeoutExpired as exc:
         _cleanup_container(name)
         raise JudgeUnavailable('Coding judge exceeded its total timeout.') from exc
@@ -96,6 +97,7 @@ def _run_sandbox_unlimited(image, ds, payload, timeout, *, max_response):
         _cleanup_container(name)
         raise JudgeUnavailable('Coding judge could not be launched or decoded.') from exc
     if proc.returncode:
+        _cleanup_container(name)
         raise JudgeUnavailable('Coding judge failed or exhausted resources.')
     try:
         if not isinstance(proc.stdout, str) or len(proc.stdout) > max_response:
@@ -105,6 +107,7 @@ def _run_sandbox_unlimited(image, ds, payload, timeout, *, max_response):
             raise ValueError('Expected JSON object')
         return report
     except (ValueError, TypeError, RecursionError) as exc:
+        _cleanup_container(name)
         raise JudgeUnavailable('Coding judge returned an invalid result.') from exc
 
 
@@ -131,7 +134,7 @@ def _matches_output(actual, case):
     return any(normalize(actual) == normalize(expected) for expected in candidates)
 
 
-def _isolated_grade(image, ds, answer, tests):
+def _isolated_grade(image, ds, answer, tests, *, structured=False):
     """One fresh sandbox per case. Never transmit expected outputs or weights.
 
     Fail closed on transport or infrastructure errors, with no legacy fallback.
@@ -162,6 +165,13 @@ def _isolated_grade(image, ds, answer, tests):
                 raise JudgeUnavailable('Compilation result changed during isolated grading.')
             outcomes = ['compile_error'] * len(tests)
             break
+        if structured and status == 'success':
+            try:
+                output = canonical(_strict_json(output))
+                if len(output.encode('utf-8')) > 8192: raise ValueError('Oversized result')
+            except (ValueError, TypeError, RecursionError, UnicodeError):
+                outcomes.append('wrong_output')
+                continue
         outcomes.append(('pass' if _matches_output(output, case) else 'wrong_output')
                         if status == 'success' else status)
     return {'status': 'compile_error' if all(x == 'compile_error' for x in outcomes) else 'graded',
@@ -186,7 +196,7 @@ def validate_config(value):
     if not isinstance(value, dict):
         raise CodingConfigurationError("Coding configuration must be an object.")
     allowed = value.get("languages")
-    if not isinstance(allowed, list) or not allowed or len(set(map(str, allowed))) != len(allowed):
+    if not isinstance(allowed, list) or not allowed or any(type(x) is not str for x in allowed) or len(set(allowed)) != len(allowed):
         raise CodingConfigurationError("Select distinct programming languages.")
     if any(x not in LANGUAGES for x in allowed):
         raise CodingConfigurationError("Unsupported language. Choose from: " + ", ".join(LANGUAGES))
@@ -238,8 +248,8 @@ def parse_config(raw):
     if not raw:
         raise CodingConfigurationError("Instructor has not configured coding test cases.")
     try:
-        data = json.loads(str(raw))
-    except (TypeError, ValueError) as exc:
+        data = _strict_json(str(raw))
+    except (TypeError, ValueError, RecursionError) as exc:
         raise CodingConfigurationError("Stored coding configuration is invalid.") from exc
     return validate_config(data)
 
@@ -289,6 +299,7 @@ def evaluate_code(raw_config, raw_answer, max_marks, *, instructor_diagnostics=N
         isolated = bool(getattr(settings, "QUIZ_JUDGE_ISOLATED_CASES", False))
         structured_enabled = bool(getattr(settings, "QUIZ_JUDGE_STRUCTURED_ASSESSMENTS", False))
         image, ds = _select_judge_image(answer['language'], settings)
+        if ds: isolated = bool(getattr(settings, 'QUIZ_JUDGE_ISOLATED_DATA_SCIENCE_CASES', False))
     except ImportError:
         structured_enabled = False
         enabled, image, ds, isolated = False, "edusphere-quiz-judge:phase7", False, False
@@ -306,13 +317,13 @@ def evaluate_code(raw_config, raw_answer, max_marks, *, instructor_diagnostics=N
     if structured:
         if not structured_enabled:
             raise JudgeUnavailable('Structured assessment mode requires native acceptance and operator activation.')
-        image, ds = select_scratch_runtime('python', settings, 'standard')
+        image, ds = select_scratch_runtime(answer['language'], settings, 'standard')
         try:
             answer = prepare_answer(config, answer)
         except ValueError:
             return Decimal('0'), False, 'Invalid structured submission or function signature.'
     if isolated or structured:
-        report = _isolated_grade(image, ds, answer, config['tests'])
+        report = _isolated_grade(image, ds, answer, config['tests'], structured=structured)
     else:
         report = _run_sandbox(image, ds, {'language': answer['language'], 'code': answer['code'],
                                           'tests': config['tests']},
@@ -380,11 +391,11 @@ def run_structured_example(config, language, code, custom_input, *, debug=False)
     if not isinstance(custom_input,str) or _utf8_size(custom_input)>4096:
         raise CodingConfigurationError('Invalid structured example input.')
     mode=config['assessment_mode']
-    probe={**config,'tests':[{'input':custom_input,'expected_output':'null' if mode=='python_function' else '[]'}]}
+    probe={**config,'tests':[{'input':custom_input,'expected_output':'null' if mode in ('python_function','ruby_function') else '[]'}]}
     clean=validate_config(probe)
     try: answer=prepare_answer(clean,validate_submission({'language':language,'code':code},clean['languages']))
     except ValueError as exc: raise CodingConfigurationError(str(exc)) from exc
-    return run_custom_code('python',answer['code'],clean['tests'][0]['input'],runtime_profile='standard')
+    return run_custom_code(answer['language'],answer['code'],clean['tests'][0]['input'],runtime_profile='standard')
 
 
 def select_scratch_runtime(language, settings, runtime_profile=None):

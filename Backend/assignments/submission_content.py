@@ -54,6 +54,11 @@ def prepare_submission(kind, content=None, language=None, uploaded_file=None):
         chunks.append(chunk)
     if not size:
         raise ValidationError('Uploaded file is empty.')
+    body=b''.join(chunks)
+    from .upload_policy import inspect_upload
+    inspect_upload(suffix,body)
+    from .quarantine import scan_before_storage
+    scan_before_storage(body)
     mime = 'application/octet-stream'  # Force browser download; never trust client MIME.
     return {'kind': 'FILE', 'content': None, 'language': None,
-            'file_bytes': b''.join(chunks), 'file_name': raw_name, 'file_mime': mime}
+            'file_bytes': body, 'file_name': raw_name, 'file_mime': mime}

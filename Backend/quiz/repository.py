@@ -528,7 +528,7 @@ def get_student_coding_metadata(question_ids):
             metadata[int(row['question_id'])] = {
                 'languages': [x for x in TRUSTED_CODING_LANGUAGES if x in enabled],
                 'sample_tests': public_cases,
-                **({'assessment_mode':spec['assessment_mode'], **({'function_signature':{'name':spec['function_signature']['name'],'parameters':spec['function_signature']['parameters']}} if spec['assessment_mode']=='python_function' else {})} if spec.get('assessment_mode') in ('python_function','sqlite_select') else {}),
+                **({'assessment_mode':spec['assessment_mode'], **({'function_signature':{'name':spec['function_signature']['name'],'parameters':spec['function_signature']['parameters']}} if spec['assessment_mode'] in ('python_function','ruby_function') else {})} if spec.get('assessment_mode') in ('python_function','ruby_function','sqlite_select') else {}),
             }
         except (ValueError, TypeError, AttributeError, KeyError):
             metadata[int(row['question_id'])] = {'languages': [], 'sample_tests': []}

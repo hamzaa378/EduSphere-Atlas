@@ -38,10 +38,10 @@ async function bootstrap() {
   state.ready = true
 }
 
-async function login(username, password) {
+async function login(username, password, otp = '') {
   state.loading = true
   try {
-    const result = await api.auth.login(username, password)
+    const result = await api.auth.login(username, password, otp)
     setTokens({ access: result.access, refresh: result.refresh })
     persistUser(result.user)
     return result.user

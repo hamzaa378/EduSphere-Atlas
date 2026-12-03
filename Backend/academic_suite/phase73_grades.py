@@ -50,6 +50,13 @@ def publication_preview(user,enrollment,repo):
     if decimal_value(r['total_weight'],10000)!=100:flags.append('INVALID_WEIGHT')
     if r['missing_marks']!=0 or type(r['missing_marks']) is bool:flags.append('MISSING_WEIGHTED_MARKS')
     if band_count!=1 or not grade:flags.append('AMBIGUOUS_OR_MISSING_GRADE_BAND')
+    # The current database procedure checks the weighted total and grade band.
+    # The application additionally checks the underlying assessment evidence.
+    if r['enrollment_status'] in ('ENROLLED','COMPLETED'):
+        evidence=repo.reconciliation(user,dbid(r['offering_id']),enrollment)
+        flags.extend(evidence['blockers'])
+        if evidence['ready'] and (decimal_value(evidence['weighted_percent'],100)!=pct or evidence['proposed_grade']!=grade):
+            flags.append('WEIGHTED_TOTAL_MISMATCH')
     return {'enrollment_id':enrollment,'semester_id':dbid(r['semester_id']),'offering_id':dbid(r['offering_id']),'course_code':r['course_code'],'student_id':dbid(r['student_id']),'calculated_percent':str(pct),'proposed_grade':grade if band_count==1 else None,'published_grade':r['published_grade'],'initial_approval':r['approved_grade'],'approved_at':r['approved_at'],'flags':flags,'eligible':not flags}
 
 
@@ -58,10 +65,11 @@ def approve(user,enrollment,payload,repo):
     if payload['confirm'] is not True:raise ValidationError('Explicit approval required.')
     percent=decimal_value(payload['expected_percent'],100);grade=text(payload['expected_grade'],5)
     with repo.transaction():
+        if not repo.lock_enrollment(enrollment):raise NotFoundError('Enrollment not found.')
         preview=publication_preview(user,enrollment,repo)
         if not preview['eligible']:raise BusinessRuleError('Enrollment is not eligible for initial grade publication.')
         if decimal_value(preview['calculated_percent'],100)!=percent or preview['proposed_grade']!=grade:raise BusinessRuleError('Approval preview changed. Reload.')
         repo.approve(enrollment,percent,grade,ident(user.user_id),reason)
         result=publication_preview(user,enrollment,repo)
-        if result['published_grade']!=grade or result['initial_approval']!=grade:raise BusinessRuleError('Approval result not confirmed.')
+        if result['published_grade']!=grade or result['initial_approval']!=grade or set(result['flags'])-{'ALREADY_PUBLISHED'}:raise BusinessRuleError('Approval result not confirmed.')
         return result

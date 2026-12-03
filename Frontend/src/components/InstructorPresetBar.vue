@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
+import { getAuthEpoch } from '../services/http.js'
 import { auth } from '../stores/auth.js'
 import { toast } from '../stores/toast.js'
 import { loadPresets, savePreset, deletePreset, cleanPreset, importPresetBundle } from '../utils/assessmentPresets.js'
@@ -17,7 +18,7 @@ function save(){
 function apply(){const chosen=list.value.find(x=>x.name===selected.value);if(!chosen)return
   emit('apply',{...chosen.value});toast.success('Preset loaded. Review the fields before creating the activity.')}
 function exportPresets(){const safe=list.value.map(x=>({name:x.name,value:cleanPreset(props.kind,x.value)}));const blob=new Blob([JSON.stringify({format:'edusphere-practice-presets-v1',kind:props.kind,items:safe},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`edusphere-${props.kind}-presets.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-async function importPresets(event){const file=event.target.files?.[0];event.target.value='';if(!file)return;try{if(file.size>25000)throw new Error('Maximum import size: 25 KB.');const doc=JSON.parse(await file.text());if(doc.format!=='edusphere-practice-presets-v1'||doc.kind!==props.kind||!Array.isArray(doc.items)||doc.items.length>20)throw new Error('Invalid preset file or assessment kind.');if(!window.confirm(`Import ${doc.items.length} local practice presets? Names matching existing presets will be replaced.`))return;const result=importPresetBundle(owner.value,props.kind,doc);if(!result.ok)throw new Error(result.error);reload();toast.success(`${result.imported_count} local presets imported. Review before using.`)}catch(e){reload();toast.error(e.message)}}
+async function importPresets(event){const file=event.target.files?.[0];event.target.value='';if(!file)return;const epoch=getAuthEpoch(),currentOwner=owner.value,kind=props.kind;try{if(file.size>25000)throw new Error('Maximum import size: 25 KB.');const doc=JSON.parse(await file.text());if(epoch!==getAuthEpoch()||currentOwner!==owner.value||kind!==props.kind)return;if(doc.format!=='edusphere-practice-presets-v1'||doc.kind!==props.kind||!Array.isArray(doc.items)||doc.items.length>20)throw new Error('Invalid preset file or assessment kind.');if(!window.confirm(`Import ${doc.items.length} local practice presets? Names matching existing presets will be replaced.`))return;const result=importPresetBundle(owner.value,props.kind,doc);if(!result.ok)throw new Error(result.error);reload();toast.success(`${result.imported_count} local presets imported. Review before using.`)}catch(e){reload();toast.error(e.message)}}
 function remove(){if(!selected.value)return
   if(!window.confirm(`Delete the local preset "${selected.value}"?`))return
   if(deletePreset(owner.value,props.kind,selected.value)){selected.value='';reload();toast.success('Preset deleted from this browser.')}

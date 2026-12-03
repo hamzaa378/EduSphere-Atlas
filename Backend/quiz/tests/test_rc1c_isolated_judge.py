@@ -26,7 +26,7 @@ class IsolatedJudge(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch.dict(sys.modules, {'django': types.ModuleType('django'), 'django.conf': conf}).start()
         patch.object(j.shutil, 'which', return_value='docker').start()
-        self.runner = patch.object(j.subprocess, 'run').start()
+        self.runner = patch.object(j, 'bounded_run').start();patch.object(j.subprocess,'run',self.runner).start()
 
     def grade(self, cases, diagnostics=None):
         return j.evaluate_code(json.dumps({'languages':['python'], 'tests':cases}),
@@ -171,7 +171,7 @@ class IsolatedJudge(unittest.TestCase):
         self.assertEqual(host.read_bytes(),(host.parent/'judge'/'project_bundle.py').read_bytes())
 
     def test_data_science_profile_retains_limits(self):
-        self.settings.QUIZ_JUDGE_DATA_SCIENCE_ENABLED=True;self.settings.QUIZ_JUDGE_DATA_SCIENCE_IMAGE='trusted:ds'
+        self.settings.QUIZ_JUDGE_DATA_SCIENCE_ENABLED=True;self.settings.QUIZ_JUDGE_DATA_SCIENCE_IMAGE='trusted:ds';self.settings.QUIZ_JUDGE_ISOLATED_DATA_SCIENCE_CASES=True
         self.runner.return_value=result()
         self.assertTrue(self.grade([case()])[1]);argv=self.runner.call_args.args[0]
         self.assertEqual(argv[-1],'trusted:ds');self.assertIn('--memory=2048m',argv)

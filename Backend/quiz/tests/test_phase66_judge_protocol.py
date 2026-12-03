@@ -7,7 +7,7 @@ GOOD=dict(status='graded',passed_weight=2,total_weight=2,passed=1,total=1)
 class Protocol(unittest.TestCase):
  def setUp(self):
   fake=types.ModuleType('django');conf=types.ModuleType('django.conf');conf.settings=types.SimpleNamespace(QUIZ_JUDGE_ENABLED=True,QUIZ_JUDGE_IMAGE='trusted:1');self.settings=conf.settings
-  self.addCleanup(patch.stopall);patch.dict(sys.modules,{'django':fake,'django.conf':conf}).start();patch.object(j.shutil,'which',return_value='docker').start();self.runner=patch.object(j.subprocess,'run').start()
+  self.addCleanup(patch.stopall);patch.dict(sys.modules,{'django':fake,'django.conf':conf}).start();patch.object(j.shutil,'which',return_value='docker').start();self.runner=patch.object(j,'bounded_run').start();patch.object(j.subprocess,'run',self.runner).start()
  def grade(self,body):
   self.runner.return_value=types.SimpleNamespace(returncode=0,stdout=body);return j.evaluate_code(CONFIG,ANSWER,10)
  def test_good(self):self.assertEqual(str(self.grade(json.dumps(GOOD))[0]),'10.00')

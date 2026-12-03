@@ -22,7 +22,7 @@ class Diagnostics(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch.dict(sys.modules,{'django':types.ModuleType('django'),'django.conf':conf}).start()
         patch.object(judge.shutil,'which',return_value='docker').start()
-        self.runner=patch.object(judge.subprocess,'run').start()
+        self.runner=patch.object(judge,'bounded_run').start()
     def grade(self, report, sink=None):
         self.runner.return_value=types.SimpleNamespace(returncode=0,stdout=json.dumps(report))
         return judge.evaluate_code(json.dumps(CONFIG),ANSWER,Decimal('100'),instructor_diagnostics=sink)

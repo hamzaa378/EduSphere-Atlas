@@ -27,3 +27,7 @@ class StructuredMetadata(unittest.TestCase):
         data=self.config();data['tests'][1]['hidden']=0;self.assertEqual(self.data(data),{'languages':[],'sample_tests':[]})
     def test_console_public_still_supported(self):
         data={'languages':['python'],'tests':[{'input':'1','expected_output':'2','hidden':False}]};self.assertEqual(self.data(data),{'languages':['python'],'sample_tests':[{'input':'1','expected_output':'2'}]})
+
+    def test_ruby_projection_never_exposes_hidden_keys(self):
+        c=self.config();c['assessment_mode']='ruby_function';c['languages']=['ruby'];data=self.data(c)
+        self.assertEqual(data['languages'],['ruby']);self.assertEqual(data['assessment_mode'],'ruby_function');self.assertEqual(data['function_signature']['name'],'solve');self.assertNotIn('PRIVATE',json.dumps(data))

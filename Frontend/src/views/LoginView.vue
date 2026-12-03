@@ -6,6 +6,7 @@ import { roleHome } from '../utils/roles.js'
 
 const username = ref('')
 const password = ref('')
+const otp = ref('')
 const error = ref('')
 const route = useRoute()
 const router = useRouter()
@@ -13,11 +14,13 @@ const router = useRouter()
 async function submit() {
   error.value = ''
   try {
-    const user = await auth.login(username.value.trim(), password.value)
+    const user = await auth.login(username.value.trim(), password.value, otp.value)
     const requested = route.query.redirect
     await router.replace(typeof requested === 'string' && requested !== '/login' ? requested : roleHome(user.role))
   } catch (e) {
     error.value = e.message || 'Login failed.'
+  } finally {
+    otp.value = ''
   }
 }
 </script>
@@ -56,6 +59,10 @@ async function submit() {
           <input id="password" v-model="password" class="input" type="password" autocomplete="current-password" placeholder="Your password" required />
         </div>
 
+        <div class="field">
+          <label for="otp">Administrator verification code (if configured)</label>
+          <input id="otp" v-model="otp" class="input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" />
+        </div>
         <button class="btn btn-primary btn-full" type="submit" :disabled="auth.state.loading">
           {{ auth.state.loading ? 'Signing in…' : 'Sign in to EduSphere' }}
         </button>

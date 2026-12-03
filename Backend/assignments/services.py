@@ -322,6 +322,9 @@ class AssignmentService:
                 return replay_result(prior, digest)
 
         auto_marks = auto_feedback = judge_status = None
+        from quiz.verdict_history import enabled as history_enabled, append_history
+        capture_history = history_enabled()
+        verdict_details = []
         if submission['kind'] == 'CODE':
             config_row = get_coding_config(assignment_id)
             try:
@@ -334,6 +337,7 @@ class AssignmentService:
                     config_row['coding_config'],
                     json.dumps({'language': submission['language'], 'code': submission['content']}),
                     max_score,
+                    **({"instructor_diagnostics": verdict_details} if capture_history else {}),
                 )
                 auto_marks = float(result)
                 judge_status = 'COMPILE_ERROR' if auto_feedback.startswith('Compilation failed') else 'GRADED'
@@ -356,6 +360,18 @@ class AssignmentService:
                 prior = get_idempotent_submission(assignment_id, student_id, key)
                 if prior:
                     return replay_result(prior, digest)
+            if submission['kind']=='CODE':
+                # Refuse to persist marks from a changed configuration.
+                current_config = get_coding_config(assignment_id)
+                if not current_config or current_config['coding_config'] != config_row['coding_config']:
+                    raise BusinessRuleError('Coding configuration changed during evaluation. Retry later.')
+                current_assignment=get_assignment(assignment_id)
+                if not current_assignment or current_assignment['component_id']!=assignment['component_id'] or current_assignment['submission_mode']!='CODE_ONLY' or not student_has_assignment_offering(student_id,current_assignment['offering_id']):
+                    raise BusinessRuleError('Assignment access or assessment changed during evaluation. Retry later.')
+                current_max=(current_assignment['practice_max_marks'] if current_assignment['component_id'] is None else get_component(current_assignment['component_id'])['max_marks'])
+                if Decimal(str(current_max))!=Decimal(str(max_score)):
+                    raise BusinessRuleError('Assessment maximum changed during evaluation. Retry later.')
+                assignment=current_assignment
             previous_version = get_latest_submission_version(assignment_id, student_id)
             if previous_version > 0 and assignment['allow_resubmission'] == 'N':
                 raise PermissionDeniedError('Resubmission is not allowed.')
@@ -367,6 +383,8 @@ class AssignmentService:
             if key:
                 insert_idempotent_submission(assignment_id,student_id,key,digest,version)
 
+            if capture_history and verdict_details:
+                append_history(user_id, 'assignment', {'assignment_id':int(assignment_id),'student_id':int(student_id),'version':int(version)}, config_row['coding_config'], verdict_details)
             log_activity(user_id=user_id, activity_type=ActivityTypes.ASSIGNMENT_SUBMITTED,
                          activity_description=f'Assignment {assignment_id} submitted version {version}')
         return {'message': 'Assignment stored in EduSphere successfully',
@@ -391,7 +409,9 @@ class AssignmentService:
                 raise PermissionDeniedError('Instructor is not assigned to this offering.')
         else:
             raise PermissionDeniedError('Role cannot read assignment submissions.')
-        item = get_submission_content(assignment_id, submission_id)
+        if user_role == Roles.STUDENT and not student_id:
+            raise PermissionDeniedError('Student identity required.')
+        item = get_submission_content(assignment_id, submission_id, student_id=student_id if user_role == Roles.STUDENT else None)
         if not item:
             raise NotFoundError('Submission not found.')
         if user_role == Roles.STUDENT and int(item['student_id']) != int(student_id):
@@ -409,13 +429,18 @@ class AssignmentService:
         if assignment['submission_mode'] != 'CODE_ONLY':
             raise ValidationError('This is not a coding assignment.')
         if update:
-            if assignment_has_submissions(assignment_id):
-                raise ValidationError('Test cases are locked after the first submission.')
             try:
                 data = validate_config(new_config)
             except CodingConfigurationError as exc:
                 raise ValidationError(str(exc)) from exc
-            update_coding_config(assignment_id, json.dumps(data, ensure_ascii=False))
+            with oracle_transaction():
+                lock_assignment_for_submission(assignment_id)
+                current=get_assignment(assignment_id)
+                if not current or current['submission_mode']!='CODE_ONLY' or not instructor_owns_offering(instructor_id,current['offering_id']):
+                    raise PermissionDeniedError('Coding assignment access changed.')
+                if assignment_has_submissions(assignment_id):
+                    raise ValidationError('Test cases are locked after the first submission.')
+                update_coding_config(assignment_id, json.dumps(data, ensure_ascii=False))
         row = get_coding_config(assignment_id)
         return parse_config(row['coding_config'])
 
@@ -440,14 +465,18 @@ class AssignmentService:
             solution = validate_submission({'language': language, 'code': code}, config['languages'])
             if not solution['code'].strip():
                 raise ValidationError('Enter a non-empty reference solution.')
+            case_results = []
             marks, all_passed, summary = evaluate_code(
-                row['coding_config'], json.dumps(solution), Decimal('100'))
+                row['coding_config'], json.dumps(solution), Decimal('100'), instructor_diagnostics=case_results)
         except CodingConfigurationError as exc:
             raise ValidationError(str(exc)) from exc
         except JudgeUnavailable as exc:
             raise BusinessRuleError('Judge unavailable; reference validation did not complete.') from exc
+        from quiz.config_readiness import describe
         return {'all_passed': bool(all_passed), 'weighted_percent': float(marks),
                 'summary': summary, 'total_cases': len(config['tests']),
+                'case_results': case_results, 'diagnostics_available': bool(case_results),
+                'configuration_readiness': describe(config),
                 'saved': False, 'official_marks_updated': False}
 
     @staticmethod
@@ -520,7 +549,7 @@ class AssignmentService:
         if language not in config['languages']:
             raise ValidationError('Language not enabled for this assignment.')
         try:
-            if config.get('assessment_mode') in ('python_function','sqlite_select'):
+            if config.get('assessment_mode') in ('python_function','ruby_function','sqlite_select'):
                 from quiz.coding_judge import run_structured_example
                 return run_structured_example(config,language,code,custom_input,debug=debug)
             return run_custom_code(language, code, custom_input,

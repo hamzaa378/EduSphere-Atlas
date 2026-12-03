@@ -11,7 +11,7 @@ def _now():
     return datetime.now(timezone.utc)
 
 
-def create_access_token(user, *, sid: str):
+def create_access_token(user, *, sid: str, mfa=None):
     now = _now()
     payload = {
         'sub': str(int(user['user_id'])),
@@ -22,10 +22,11 @@ def create_access_token(user, *, sid: str):
         'jti': str(uuid4()),
     }
     # Role and email must be loaded freshly from LMS_USER at authorization.
+    if mfa is not None:payload['mfa']=mfa
     return jwt.encode(payload, settings.JWT_SECRET, algorithm='HS256')
 
 
-def create_refresh_token(user, *, sid: str, generation: int):
+def create_refresh_token(user, *, sid: str, generation: int, mfa=None):
     now = _now()
     payload = {
         'sub': str(int(user['user_id'])),
@@ -36,6 +37,7 @@ def create_refresh_token(user, *, sid: str, generation: int):
         'exp': now + timedelta(days=settings.JWT_REFRESH_DAYS),
         'jti': str(uuid4()),
     }
+    if mfa is not None:payload['mfa']=mfa
     return jwt.encode(payload, settings.JWT_SECRET, algorithm='HS256')
 
 

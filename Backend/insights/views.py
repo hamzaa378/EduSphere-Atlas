@@ -1,14 +1,15 @@
 """Strictly authenticated, read-only Phase 3 API endpoints."""
-from rest_framework.permissions import IsAuthenticated
+from accounts.permissions import IsAcademicPrincipal
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from accounts.authentication import LMSJWTAuthentication
+from accounts.permissions import IsStudent, IsInstructorOrAdmin
 from .services import offering_analytics, offering_integrity, schedule, practice_recommendations, offering_learning_trends, offering_topic_mastery, offering_topic_trajectory
 
 
 class InsightView(APIView):
     authentication_classes = [LMSJWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAcademicPrincipal]
     http_method_names = ['get', 'head', 'options']
 
     def finalize_response(self, request, response, *args, **kwargs):
@@ -31,21 +32,25 @@ class DeadlineScheduleView(InsightView):
 
 
 class OfferingAnalyticsView(InsightView):
+    permission_classes = [IsInstructorOrAdmin]
     def get(self, request, offering_id):
         return Response(offering_analytics(request.user, offering_id))
 
 
 class OfferingIntegrityView(InsightView):
+    permission_classes = [IsInstructorOrAdmin]
     def get(self, request, offering_id):
         return Response(offering_integrity(request.user, offering_id))
 
 
 class PracticeRecommendationsView(InsightView):
+    permission_classes = [IsStudent]
     def get(self, request):
         return Response(practice_recommendations(request.user, request.query_params.get('offering_id')))
 
 
 class OfferingLearningTrendsView(InsightView):
+    permission_classes = [IsInstructorOrAdmin]
     def get(self, request, offering_id):
         return Response(offering_learning_trends(request.user, offering_id))
 
@@ -61,6 +66,7 @@ class OfferingTopicTrajectoryView(InsightView):
 
 
 class DeadlineReminderPreferencesView(InsightView):
+    permission_classes = [IsStudent]
     http_method_names=['get','patch','head','options']
     def get(self,request):
         from .reminders import preference
@@ -82,6 +88,7 @@ class ResourceLibraryView(InsightView):
 
 
 class HistoricalTasksView(InsightView):
+    permission_classes = [IsStudent]
     def get(self,request):
         from .phase64_productivity import historical_tasks
         from academic_suite.phase69_repository import enabled
@@ -91,18 +98,33 @@ class HistoricalTasksView(InsightView):
 
 
 class AssessmentReportView(InsightView):
+    permission_classes = [IsInstructorOrAdmin]
     def get(self, request, offering_id):
         from .preview5c import assessment_report
         return Response(assessment_report(request.user, offering_id))
 
 
 class ProgrammingReportView(InsightView):
+    permission_classes = [IsInstructorOrAdmin]
     def get(self, request, offering_id):
         from .preview7e import programming_report
         return Response(programming_report(request.user, offering_id))
 
 
 class PrivatePracticeHistoryView(InsightView):
+    permission_classes = [IsStudent]
     def get(self, request, offering_id):
         from .preview7e import private_practice_history
         return Response(private_practice_history(request.user, offering_id))
+
+
+class PrivateVerdictHistoryView(InsightView):
+    permission_classes = [IsInstructorOrAdmin]
+    def get(self, request, offering_id):
+        from .rc2d_verdicts import report
+        from core.exceptions import ValidationError
+        summary=request.query_params.get('summary','0')
+        if summary not in ('0','1'):raise ValidationError('Invalid summary filter.')
+        response=Response(report(request.user,offering_id,request.query_params.get('before'),summary=summary=='1'))
+        response['Cache-Control']='private, no-store'
+        return response

@@ -113,8 +113,12 @@ def path(user, offering_id):
     modules_truncated = len(modules)>MAX_MODULES
     modules = modules[:MAX_MODULES]
     if not modules:
-        return {'offering_id': oid, 'modules': [], 'completed_lessons': 0, 'total_lessons': 0,
+        result={'offering_id': oid, 'modules': [], 'completed_lessons': 0, 'total_lessons': 0,
                 'completion_percent': 0, 'is_student': student, 'modules_truncated': False, 'lessons_truncated': False}
+        if student:
+            from learning.rc2d_progress import progress_details
+            result['progress_details']=progress_details(result)
+        return result
     ids = [int(m['module_id']) for m in modules]
     placeholders = ','.join('?' for _ in ids)
     lessons = fetch_all(f'''SELECT LESSON_ID,MODULE_ID,TITLE,BODY,RESOURCE_PATH,SORT_ORDER
@@ -155,9 +159,13 @@ def path(user, offering_id):
                     lesson['resource_path'] = ''
     total = sum(len(m['lessons']) for m in modules)
     done = sum(sum(bool(l.get('completed')) for l in m['lessons']) for m in modules)
-    return {'offering_id': oid, 'modules': modules, 'completed_lessons': done,
+    result = {'offering_id': oid, 'modules': modules, 'completed_lessons': done,
             'total_lessons': total, 'completion_percent': round(100 * done / total) if total else 0,
             'is_student': student, 'modules_truncated': modules_truncated, 'lessons_truncated': lessons_truncated}
+    if student:
+        from learning.rc2d_progress import progress_details
+        result['progress_details'] = progress_details(result)
+    return result
 
 
 def delivery_readiness(user, offering_id):

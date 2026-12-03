@@ -4,6 +4,7 @@ const j = (body) => JSON.stringify(body)
 
 export const api = {
   academicSuite: {
+    reconciliation: (id,after=null) => request(`/academic-suite/offerings/${encodeURIComponent(id)}/reconciliation/${after?`?after=${encodeURIComponent(after)}`:''}`).then(unwrap),
     gradingWorkload: (offeringId=null) => request('/academic-suite/grading/workload/'+(offeringId?'?offering_id='+encodeURIComponent(offeringId):'')).then(unwrap),
     teachingBlueprint: id => request(`/academic-suite/offerings/${encodeURIComponent(id)}/teaching-blueprint/`).then(unwrap),
     drafts: id => request(`/academic-suite/offerings/${encodeURIComponent(id)}/assessment-drafts/`).then(unwrap),
@@ -59,6 +60,10 @@ export const api = {
     withdraw: id => request(`/grade-appeals/${encodeURIComponent(id)}/withdraw/`,{method:'POST',body:j({})}).then(unwrap),
   },
   collaboration: {
+    assignedReviews: (id,before=null) => request(`/collaboration/offerings/${encodeURIComponent(id)}/assigned-reviews/${before==null?'':'?before='+encodeURIComponent(before)}`).then(unwrap),
+    createAssignedReview: (id,payload) => request(`/collaboration/offerings/${encodeURIComponent(id)}/assigned-reviews/create/`,{method:'POST',body:j(payload)}).then(unwrap),
+    assignedReviewAction: (id,review,payload) => request(`/collaboration/offerings/${encodeURIComponent(id)}/assigned-reviews/${encodeURIComponent(review)}/action/`,{method:'POST',body:j(payload)}).then(unwrap),
+    markRead: (id,post) => request(`/collaboration/offerings/${encodeURIComponent(id)}/topics/${encodeURIComponent(post)}/read/`,{method:"POST"}).then(unwrap),
     searchTopics: (id,filters,cursor=null,signal) => {
       const q=new URLSearchParams({q:filters.query,kind:filters.kind,status:filters.status,order:filters.order,unanswered:filters.unanswered?'1':'0'})
       if(cursor!=null)q.set('cursor',String(cursor))
@@ -89,9 +94,12 @@ export const api = {
     version: () => request('/version/').then(unwrap),
   },
   auth: {
-    login: (username, password) => request('/auth/login/', { method: 'POST', body: j({ username, password }) }),
+    login: (username, password, otp = '') => request('/auth/login/', { method: 'POST', body: j({ username, password, otp }) }),
     me: () => request('/auth/me/').then(unwrap),
     logout: () => request('/auth/logout/', {method:'POST'}),
+    securitySummary: () => request('/auth/security-summary/'),
+    sessions: () => request('/auth/sessions/'),
+    revokeSession: sid => request(`/auth/sessions/${encodeURIComponent(sid)}/revoke/`, {method:'POST'}),
     logoutAll: () => request('/auth/logout-all/', {method:'POST'}),
   },
   academics: {
@@ -113,6 +121,8 @@ export const api = {
   },
   insights: {
     privatePracticeHistory: (id,signal) => request(`/insights/offerings/${encodeURIComponent(id)}/private-practice-history/`, signal ? {signal} : {}).then(unwrap),
+    verdictSummary: (id,signal) => request(`/insights/offerings/${encodeURIComponent(id)}/private-verdict-history/?summary=1`,{signal}).then(unwrap),
+    verdictHistory: (id,before=null,signal) => request(`/insights/offerings/${encodeURIComponent(id)}/private-verdict-history/${before==null?"":"?before="+encodeURIComponent(before)}`,{signal}).then(unwrap),
     programmingReport: (id,signal) => request(`/insights/offerings/${encodeURIComponent(id)}/programming-report/`, signal ? {signal} : {}).then(unwrap),
     assessmentReport: (id) => request(`/insights/offerings/${encodeURIComponent(id)}/assessment-report/`).then(unwrap),
     bookmark: (id,saved) => request(`/insights/resources/${encodeURIComponent(id)}/bookmark/`, {method:"PUT",body:j({saved})}).then(unwrap),
@@ -129,6 +139,8 @@ export const api = {
     updateReminderPreferences: (email_opt_in) => request('/insights/reminders/preferences/',{method:'PATCH',body:j({email_opt_in})}).then(unwrap),
   },
   assignments: {
+    rubricReusePreview: (source,target) => request(`/assignments/${encodeURIComponent(source)}/reuse-preview/?rubric_target_id=${encodeURIComponent(target)}`).then(unwrap),
+    reusePreview: (id,target) => request(`/assignments/${encodeURIComponent(id)}/reuse-preview/?target_offering_id=${encodeURIComponent(target)}`).then(unwrap),
     compareVersions: (id, first, second) => request(`/assignments/${encodeURIComponent(id)}/compare/${encodeURIComponent(first)}/${encodeURIComponent(second)}/`).then(unwrap),
     rubric: (id) => request(`/assignments/${id}/rubric/`).then(unwrap),
     saveRubric: (id, payload) => request(`/assignments/${id}/rubric/`, {method:'PUT',body:j(payload)}).then(unwrap),

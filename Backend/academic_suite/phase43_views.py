@@ -1,6 +1,6 @@
 from django.http import HttpResponse
 from rest_framework.views import APIView
-from rest_framework.permissions import IsAuthenticated
+from accounts.permissions import IsAcademicPrincipal
 from accounts.authentication import LMSJWTAuthentication
 from accounts.permissions import IsAdmin,IsInstructor
 from academics.registration_views import reply
@@ -72,7 +72,7 @@ class AttainmentPreview(StaffBase):
 
 class UniversityCapabilities(APIView):
     authentication_classes=[LMSJWTAuthentication]
-    permission_classes=[IsAuthenticated]
+    permission_classes=[IsAcademicPrincipal]
     def get(self,request):
         from academics.registration_extension_repository import enabled
         from .phase45_repository import enabled as academic_enabled

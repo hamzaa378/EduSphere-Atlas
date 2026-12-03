@@ -30,6 +30,8 @@ for cls in (ValidationError,PermissionDeniedError,NotFoundError,BusinessRuleErro
 spec=importlib.util.spec_from_file_location('phase15_services', BACKEND/'collaboration'/'services.py')
 svc=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(svc)
+# Original fixture models the default disabled optional marker store.
+svc._annotate_read_status=lambda user,oid,rows:None
 
 class User:
     def __init__(self,role,student_id=None,instructor_id=None):

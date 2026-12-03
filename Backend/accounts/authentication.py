@@ -12,6 +12,7 @@ from .repository import (
 )
 from .tokens import decode_token
 from .auth_sessions import session_is_active
+from .shared_security import mfa_claim_valid
 
 
 class LMSJWTAuthentication(BaseAuthentication):
@@ -46,6 +47,8 @@ class LMSJWTAuthentication(BaseAuthentication):
         if not user:
             raise AuthenticationFailed("User no longer exists.")
 
+        if not mfa_claim_valid(user,payload):
+            raise AuthenticationFailed("Administrator verification required. Sign in again.")
         if user["account_status"] != "ACTIVE":
             raise AuthenticationFailed("This account is not active.")
         # Revocation is checked on every access, not only on token refresh.
@@ -58,6 +61,20 @@ class LMSJWTAuthentication(BaseAuthentication):
             raise
         except Exception:
             raise AuthenticationFailed('Unable to validate this session.')
+
+        from django.conf import settings
+        minutes=getattr(settings,'JWT_ADMIN_REAUTH_MINUTES',0)
+        if user['role']=='ADMIN' and minutes and request.method not in ('GET','HEAD','OPTIONS'):
+            # A fresh login (password + MFA when required), not token refresh,
+            # is required for administrator writes. Session revocation stays usable.
+            from django.urls import resolve, Resolver404
+            from rest_framework.exceptions import PermissionDenied
+            try: name=resolve(request.path_info).url_name
+            except Resolver404: name=None
+            if name not in ('logout','logout-all','session-revoke'):
+                from .auth_sessions import session_is_recent
+                if not session_is_recent(user_id,payload.get('sid'),minutes):
+                    raise PermissionDenied('Fresh administrator sign-in required for this operation.')
 
         student_id = None
         instructor_id = None

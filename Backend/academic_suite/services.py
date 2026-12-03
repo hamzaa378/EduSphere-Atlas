@@ -84,6 +84,8 @@ def save_draft(user,offering_id,payload):
     with oracle_transaction():
         fetch_one(f'SELECT OFFERING_ID FROM {t("COURSE_OFFERING")} WHERE OFFERING_ID=? FOR UPDATE',(oid,))
         _lock_draft_questions([draft])
+        _teacher(user,oid)
+        _question_access(user,draft)
         execute(f'''INSERT INTO {t('EDU31_ASSESSMENT_DRAFT')}
           (OFFERING_ID,AUTHOR_USER_ID,TITLE,CONFIG_JSON) VALUES (?,?,?,?)''',
           (oid,int(user.user_id),draft['title'],policy.canonical_draft(draft)))
@@ -112,6 +114,8 @@ def update_draft(user,draft_id,payload):
         if row['status']!='DRAFT' or int(row['row_version'])!=version:
             raise BusinessRuleError('Draft changed since it was loaded. Reload before saving.')
         _lock_draft_questions([draft])
+        _teacher(user,row['offering_id'])
+        _question_access(user,draft)
         changed=execute(f'''UPDATE {t('EDU31_ASSESSMENT_DRAFT')}
             SET TITLE=?,CONFIG_JSON=?,ROW_VERSION=ROW_VERSION+1,UPDATED_AT=SYSTIMESTAMP
             WHERE DRAFT_ID=? AND ROW_VERSION=? AND STATUS='DRAFT' ''',
@@ -176,10 +180,11 @@ def gradebook(user,offering_id,missing='exclude', enrollment_id=None):
 def _mark(mark_id,lock=False):
     mid=valid(policy.identifier,mark_id,'mark_id')
     row=fetch_one(f'''SELECT m.MARK_ID,m.COMPONENT_ID,m.ENROLLMENT_ID,m.MARKS_OBTAINED,
-       c.MAX_MARKS,c.COMPONENT_TYPE,gs.OFFERING_ID
+       c.MAX_MARKS,c.COMPONENT_TYPE,gs.OFFERING_ID,e.ENROLLMENT_STATUS
        FROM {t('STUDENT_MARK')} m
        JOIN {t('ASSESSMENT_COMPONENT')} c ON c.COMPONENT_ID=m.COMPONENT_ID
        JOIN {t('GRADING_SCHEME')} gs ON gs.SCHEME_ID=c.SCHEME_ID
+       JOIN {t('ENROLLMENT')} e ON e.ENROLLMENT_ID=m.ENROLLMENT_ID AND e.OFFERING_ID=gs.OFFERING_ID
        WHERE m.MARK_ID=? {'FOR UPDATE OF m.MARKS_OBTAINED' if lock else ''}''',(mid,))
     if not row:raise NotFoundError('Recorded mark not found.')
     return row
@@ -189,7 +194,8 @@ def request_amendment(user,mark_id,proposed_marks,reason):
     if getattr(user,'role',None)!='INSTRUCTOR':
         raise PermissionDeniedError('Only an assigned instructor may request a mark correction.')
     row=_mark(mark_id)
-    _offering_access(user,row['offering_id'])  # Allow corrections after a course closes
+    _offering_access(user,int(row['offering_id']))  # Allow corrections after a course closes
+    if row['enrollment_status'] not in ('ENROLLED','COMPLETED'):raise BusinessRuleError('Enrollment is not eligible for correction.')
     if str(row['component_type']).upper()=='QUIZ':
         raise BusinessRuleError('Quiz grades must be reviewed through quiz grading; manual amendment is blocked.')
     value=valid(policy.score,proposed_marks,row['max_marks'])
@@ -197,7 +203,15 @@ def request_amendment(user,mark_id,proposed_marks,reason):
     if value==valid(policy.score,row['marks_obtained']):
         raise ValidationError('The proposed mark is unchanged.')
     with oracle_transaction():
+        if not fetch_one(f"SELECT ENROLLMENT_ID FROM {t('ENROLLMENT')} WHERE ENROLLMENT_ID=? FOR UPDATE",(int(row['enrollment_id']),)):
+            raise NotFoundError('Enrollment not found.')
         locked=_mark(mark_id,lock=True)
+        _offering_access(user,int(locked['offering_id']))
+        if locked['enrollment_status'] not in ('ENROLLED','COMPLETED') or locked['enrollment_id']!=row['enrollment_id'] or locked['component_id']!=row['component_id']:
+            raise BusinessRuleError('Enrollment or component changed. Reload.')
+        if locked['component_type']=='QUIZ' or locked['max_marks']!=row['max_marks'] or locked['offering_id']!=row['offering_id']:
+            raise BusinessRuleError('Assessment changed. Reload.')
+        valid(policy.score,value,locked['max_marks'])
         if valid(policy.score,locked['marks_obtained'])!=valid(policy.score,row['marks_obtained']):
             raise BusinessRuleError('The official mark changed. Reload before requesting a correction.')
         execute(f'''INSERT INTO {t('EDU31_GRADE_AMENDMENT')}
@@ -235,12 +249,16 @@ def decide_amendment(user,request_id,decision,note):
             raise PermissionDeniedError('The requesting user cannot approve their own correction.')
         peek=_mark(row['mark_id'])
         # Maintain the same enrollment -> mark lock order as normal grading.
-        fetch_one(f'SELECT ENROLLMENT_ID FROM {t("ENROLLMENT")} '
-                  'WHERE ENROLLMENT_ID=? FOR UPDATE',(int(peek['enrollment_id']),))
+        if not fetch_one(f'SELECT ENROLLMENT_ID FROM {t("ENROLLMENT")} '
+                  'WHERE ENROLLMENT_ID=? FOR UPDATE',(int(peek['enrollment_id']),)):
+            raise NotFoundError('Enrollment not found.')
         locked=_mark(row['mark_id'],lock=True)
         if valid(policy.score,locked['marks_obtained'])!=valid(policy.score,row['expected_marks']):
             raise BusinessRuleError('Official mark changed since the request. No amendment was applied.')
         if decision=='APPROVED':
+            if locked['enrollment_status'] not in ('ENROLLED','COMPLETED') or locked['enrollment_id']!=peek['enrollment_id'] or locked['component_id']!=peek['component_id']:
+                raise BusinessRuleError('Enrollment or component changed. Reload.')
+            if locked['component_type']=='QUIZ':raise BusinessRuleError('Quiz corrections must use quiz review.')
             valid(policy.score,row['proposed_marks'],locked['max_marks'])
             updated=execute(f'''UPDATE {t('STUDENT_MARK')} SET MARKS_OBTAINED=?,
                 RECORDED_BY_USER_ID=?,RECORDED_AT=SYSTIMESTAMP
@@ -253,10 +271,19 @@ def decide_amendment(user,request_id,decision,note):
                 # A published course grade must be recalculated *atomically*.
                 # Failure in the existing Oracle publication procedure rolls
                 # back both the amended mark and the approval decision.
+                from .reconciliation import reconcile
+                evidence=reconcile(user,int(locked['offering_id']),enrollment_id=int(locked['enrollment_id']))['students'][0]
+                if set(evidence['blockers'])-{'PUBLISHED_GRADE_MISMATCH'} or not evidence['proposed_grade']:
+                    raise BusinessRuleError('Resolve reconciliation blockers before recalculating a published grade.')
                 execute_procedure(t('PR_PUBLISH_GRADE'),(int(locked['enrollment_id']),))
-        execute(f'''UPDATE {t('EDU31_GRADE_AMENDMENT')}
+                current=reconcile(user,int(locked['offering_id']),enrollment_id=int(locked['enrollment_id']))['students'][0]
+                if not current['ready'] or current['published_grade']!=evidence['proposed_grade']:
+                    raise BusinessRuleError('Recalculated grade failed reconciliation.')
+        changed=execute(f'''UPDATE {t('EDU31_GRADE_AMENDMENT')}
             SET STATUS=?,DECIDED_BY_USER_ID=?,DECISION_NOTE=?,DECIDED_AT=SYSTIMESTAMP
-            WHERE REQUEST_ID=?''',(decision,int(user.user_id),note,rid))
+            WHERE REQUEST_ID=? AND STATUS='PENDING' ''',(decision,int(user.user_id),note,rid))
+        if changed!=1:raise BusinessRuleError('Concurrent amendment decision.')
+        execute_procedure(t('PR_LOG_ACTIVITY'),(int(user.user_id),'GRADE_AMENDMENT_DECIDED',f"request={rid}; mark={row['mark_id']}; decision={decision}; before={row['expected_marks']}; proposed={row['proposed_marks']}",None))
     return {'request_id':rid,'status':decision,'official_mark_changed':decision=='APPROVED'}
 
 

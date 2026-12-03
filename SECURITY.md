@@ -19,3 +19,7 @@ These were exercised on selected live QA fixtures. They are not a guarantee of c
 - Never commit `Database/admin.generated.sql` or sample-user passwords/hashes.
 - Run CI checks before merging; scan new contributions for secrets; enable protected branches and dependency alerts on GitHub when configured.
 - Public deployment requires a separate review of HTTPS, CSRF/CORS, login rate limits, permissions, runtime database grants and backup restoration.
+
+## RC2-C security extension
+
+See [RC2-C](docs/RC2_C.md) for opt-in shared authentication, provisioned administrator MFA, session revocation, upload screening, role/method matrix, dependency scan and disposable staging acceptance. Do not represent portable tests as a penetration test or enable public deployment without live acceptance.

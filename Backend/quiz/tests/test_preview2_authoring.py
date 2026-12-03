@@ -85,7 +85,7 @@ class CodingTests(unittest.TestCase):
         conf=types.ModuleType('django.conf');conf.settings=settings
         spec=json.dumps({'languages':['python'],'tests':[{'input':'','expected_output':'a','accepted_outputs':['b'],'weight':1}]})
         answer=json.dumps({'language':'python','code':'print("b")'});report={'status':'graded','passed':1,'total':1,'passed_weight':1,'total_weight':1}
-        with patch.dict(sys.modules,{'django':types.ModuleType('django'),'django.conf':conf}),patch.object(judge.shutil,'which',return_value='docker'),patch.object(judge.subprocess,'run') as run:
+        with patch.dict(sys.modules,{'django':types.ModuleType('django'),'django.conf':conf}),patch.object(judge.shutil,'which',return_value='docker'),patch.object(judge,'bounded_run') as run:
             run.return_value=types.SimpleNamespace(returncode=0,stdout=json.dumps(report))
             with self.assertRaises(judge.JudgeUnavailable):judge.evaluate_code(spec,answer,10)
             run.return_value.stdout=json.dumps(dict(report,comparison_protocol=2));self.assertEqual(judge.evaluate_code(spec,answer,10)[0],Decimal('10.00'))

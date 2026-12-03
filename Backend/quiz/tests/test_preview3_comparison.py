@@ -52,7 +52,7 @@ class Compare(unittest.TestCase):
 
 class Protocol(unittest.TestCase):
  def setUp(self):
-  conf=types.ModuleType('django.conf');conf.settings=types.SimpleNamespace(QUIZ_JUDGE_ENABLED=True,QUIZ_JUDGE_IMAGE='trusted:3');self.addCleanup(patch.stopall);patch.dict(sys.modules,{'django':types.ModuleType('django'),'django.conf':conf}).start();patch.object(j.shutil,'which',return_value='docker').start();self.runner=patch.object(j.subprocess,'run').start()
+  conf=types.ModuleType('django.conf');conf.settings=types.SimpleNamespace(QUIZ_JUDGE_ENABLED=True,QUIZ_JUDGE_IMAGE='trusted:3');self.addCleanup(patch.stopall);patch.dict(sys.modules,{'django':types.ModuleType('django'),'django.conf':conf}).start();patch.object(j.shutil,'which',return_value='docker').start();self.runner=patch.object(j,'bounded_run').start()
  def grade(self,report,mode='numeric'):
   self.runner.return_value=types.SimpleNamespace(returncode=0,stdout=json.dumps(report));return j.evaluate_code(json.dumps(config(case(comparison=mode),case(weight=7))),json.dumps({'language':'python','code':'print(1)'}),10)
  def good(self):return dict(status='graded',comparison_protocol=3,outcomes=['pass','wrong_output'],passed_weight=3,total_weight=10,passed=1,total=2)

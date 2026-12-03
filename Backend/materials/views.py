@@ -23,6 +23,7 @@ from .services import (
 
 
 class MaterialCreateView(APIView):
+    permission_classes = [IsInstructor]
 
     def post(self, request):
 

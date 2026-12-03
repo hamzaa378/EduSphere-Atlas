@@ -2,6 +2,8 @@
 import { normalizeCaseBatch } from './codingCaseBatch.js'
 const ident = s => typeof s==='string' && /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(s) && !s.toLowerCase().startsWith('sqlite_')
 const keywords=new Set('False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield'.split(' '))
+const rubyKeywords=new Set('alias and begin break case class def defined do else elsif end ensure false for if in module next nil not or redo rescue retry return self super then true undef unless until when while yield __FILE__ __LINE__ __ENCODING__ BEGIN END'.split(' '))
+const rubyName=v=>/^[a-z_][A-Za-z0-9_]{0,39}$/.test(v)&&!rubyKeywords.has(v)
 const size=s=>new TextEncoder().encode(s).length
 function fail(message){throw new Error(message)}
 function jsonValue(v,depth=0){
@@ -32,15 +34,15 @@ export function validateFixture(value){
 export function structuredCase(mode,signature,test){
  const input=JSON.parse(test.input), expected=JSON.parse(test.expected_output)
  jsonValue(input);jsonValue(expected)
- if(mode==='python_function'){const sig=validateSignature(signature?.name,signature?.parameters);if(!Array.isArray(input)||input.length!==sig.parameters.length)fail('Input must be a JSON argument array matching the signature.')}
- else if(mode==='sqlite_select'){validateFixture(input);if(!Array.isArray(expected)||expected.length>100||expected.some(r=>!Array.isArray(r)))fail('Expected SQL result must be an array of up to 100 rows.')}
+ if(mode==='python_function'||mode==='ruby_function'){const sig=validateSignature(signature?.name,signature?.parameters);if(mode==='ruby_function'&&![sig.name,...sig.parameters].every(rubyName))fail('Invalid Ruby method or parameter name.');if(!Array.isArray(input)||input.length!==sig.parameters.length)fail('Input must be a JSON argument array matching the signature.')}
+ else if(mode==='sqlite_select'){validateFixture(input);if(!Array.isArray(expected)||expected.length>100||expected.some(r=>!Array.isArray(r)||r.length<1||r.length>64||r.some(x=>x!==null&&!['string','number'].includes(typeof x)))||new Set(expected.map(r=>r.length)).size>1)fail('Expected SQL result must be an array of up to 100 rows.')}
  else fail('Unknown structured mode.')
  if((test.comparison&&test.comparison!=='exact')||test.accepted_outputs?.length||'absolute_tolerance' in test||'relative_tolerance' in test)fail('Structured cases require exact JSON results, without alternatives or tolerances.')
  if(size(JSON.stringify(input))>4096||size(JSON.stringify(expected))>8192)fail('Case exceeds JSON byte limit.')
  return test
 }
 export function validateStructuredDraft(config){
- if(!config||!['python_function','sqlite_select'].includes(config.assessment_mode)||JSON.stringify(config.languages)!=='["python"]')fail('Structured assessments require Python carrier only.')
+ if(!config||!['python_function','ruby_function','sqlite_select'].includes(config.assessment_mode)||JSON.stringify(config.languages)!==JSON.stringify([config.assessment_mode==='ruby_function'?'ruby':'python']))fail('Structured assessments require the designated carrier language.')
  if(config.assessment_mode==='sqlite_select'&&'function_signature' in config)fail('SQL does not use a function signature.')
  const tests=normalizeCaseBatch(config.tests)
  for(const t of tests)structuredCase(config.assessment_mode,config.function_signature,t)
@@ -49,6 +51,7 @@ export function validateStructuredDraft(config){
 export function starterFor(mode,signature){
  if(mode==='sqlite_select')return 'SELECT /* columns */\nFROM /* table */;'
  const sig=validateSignature(signature?.name,signature?.parameters)
+ if(mode==='ruby_function'){if(![sig.name,...sig.parameters].every(rubyName))fail('Invalid Ruby method or parameter name.');return `def ${sig.name}(${sig.parameters.join(', ')})\n  # Return your result\n  nil\nend\n`}
  return `def ${sig.name}(${sig.parameters.join(', ')}):\n    # Return your result\n    pass\n`
 }
 export function fixtureCell(text){const value=JSON.parse(text);if(value!==null&&typeof value!=='number'&&typeof value!=='string')fail('Cell must be a JSON string, number or null.');jsonValue(value);return value}

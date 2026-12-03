@@ -1,5 +1,5 @@
 from rest_framework.views import APIView
-from rest_framework.permissions import IsAuthenticated
+from accounts.permissions import IsAcademicPrincipal
 from accounts.authentication import LMSJWTAuthentication
 from academics.registration_views import reply
 from academics.registration_eligibility import ident,require_role
@@ -24,7 +24,7 @@ class SavedAttainment(StaffBase):
         r.require_enabled();return reply(p.saved_attainment(request.user,offering_id,r.OracleAcademic(),instructor_owns_offering,attainment_rows))
 class ResearchBase(APIView):
     authentication_classes=[LMSJWTAuthentication]
-    permission_classes=[IsAuthenticated]
+    permission_classes=[IsAcademicPrincipal]
 class ResearchProjects(ResearchBase):
     def get(self,request,semester_id):
         r.require_enabled();return reply(research_inventory(r.OracleAcademic().projects(request.user,ident(semester_id)),ident(semester_id)))

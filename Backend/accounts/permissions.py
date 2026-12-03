@@ -1,4 +1,4 @@
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import BasePermission, IsAuthenticated
 
 
 class HasRole(BasePermission):
@@ -27,3 +27,8 @@ class IsAdmin(HasRole):
 
 class IsInstructorOrAdmin(HasRole):
     allowed_roles = {"INSTRUCTOR", "ADMIN"}
+
+
+class IsAcademicPrincipal(IsAuthenticated):
+    def has_permission(self,request,view):
+        return super().has_permission(request,view) and getattr(request.user,'role',None) in ('STUDENT','INSTRUCTOR','ADMIN')

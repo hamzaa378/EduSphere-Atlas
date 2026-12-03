@@ -1,6 +1,8 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { api } from '../services/api.js'
+import { auth } from '../stores/auth.js'
+import { getAuthEpoch } from '../services/http.js'
 import { makeAssessmentDraft } from '../utils/phase32Academic.js'
 
 const props = defineProps({ offeringId: { type: [String, Number], required: true } })
@@ -34,15 +36,17 @@ const visibleBank = computed(() => {
 async function openBankPicker(i){
   pickerIndex.value=pickerIndex.value===i?null:i
   if(pickerIndex.value===null || bankRows.value.length || bankBusy.value)return
+  const epoch=requestEpoch, account=getAuthEpoch()
   bankBusy.value=true;bankError.value=''
   try {
     // Uses the already instructor-authorized question bank endpoint.
     // Never request option keys or confidential compiler test cases.
     const data=await api.quizzes.questions()
     const rows=Array.isArray(data)?data:Array.isArray(data?.results)?data.results:Array.isArray(data?.items)?data.items:[]
+    if(epoch!==requestEpoch||account!==getAuthEpoch())return
     bankRows.value=rows.slice(0,2000).map(q=>({question_id:q.question_id,question_text:q.question_text,question_type:q.question_type,topic_tag:q.topic_tag}))
-  }catch(e){bankError.value=e?.message||'Could not load your authorized question bank.'}
-  finally{bankBusy.value=false}
+  }catch(e){if(epoch===requestEpoch&&account===getAuthEpoch())bankError.value=e?.message||'Could not load your authorized question bank.'}
+  finally{if(epoch===requestEpoch&&account===getAuthEpoch())bankBusy.value=false}
 }
 function addQuestionId(section,id){
   const str=String(id)
@@ -59,16 +63,16 @@ function addSection(){
 function removeSection(index){if(form.sections.length>1)form.sections.splice(index,1)}
 async function refresh(){
   if(!validOffering.value)return
-  const epoch=++requestEpoch, oid=String(props.offeringId)
+  const epoch=++requestEpoch, account=getAuthEpoch(), oid=String(props.offeringId)
   busy.value=true;error.value=''
   try {
     const data=await api.academicSuite.drafts(oid)
-    if(epoch===requestEpoch && oid===String(props.offeringId))drafts.value=Array.isArray(data?.drafts)?data.drafts:[]
+    if(epoch===requestEpoch && account===getAuthEpoch() && oid===String(props.offeringId))drafts.value=Array.isArray(data?.drafts)?data.drafts:[]
   }catch(e){if(epoch===requestEpoch)error.value=e?.message||'Could not load drafts.'}
   finally{if(epoch===requestEpoch)busy.value=false}
 }
 async function loadDraft(id){
-  const epoch=++requestEpoch, oid=String(props.offeringId)
+  const epoch=++requestEpoch, account=getAuthEpoch(), oid=String(props.offeringId)
   busy.value=true;error.value='';message.value=''
   try {
     const data=await api.academicSuite.draft(id)
@@ -84,26 +88,30 @@ async function loadDraft(id){
   }catch(e){if(epoch===requestEpoch)error.value=e?.message||'Unable to open draft.'}
   finally{if(epoch===requestEpoch)busy.value=false}
 }
+function forkDraft(){
+  if(busy.value||!selectedId.value||!window.confirm('Create an independent practice draft from this plan? The original will not change.'))return
+  selectedId.value=null;selectedVersion.value=null;form.mode='PRACTICE';form.title=form.title.slice(0,155)+' copy';message.value='Independent practice draft. Review question selection before saving.'
+}
 async function save(){
   if(!canSave.value)return
-  const oid=String(props.offeringId), validated=preview.value.value
+  const epoch=requestEpoch, account=getAuthEpoch(), oid=String(props.offeringId), validated=preview.value.value
   if(!validated)return
   busy.value=true;error.value='';message.value=''
   try {
     let result
     if(selectedId.value) result=await api.academicSuite.updateDraft(selectedId.value,selectedVersion.value,validated.payload)
     else result=await api.academicSuite.saveDraft(oid,validated.payload)
-    if(oid!==String(props.offeringId))return
+    if(epoch!==requestEpoch||account!==getAuthEpoch()||oid!==String(props.offeringId))return
     selectedId.value=Number(result.draft_id)
     selectedVersion.value=selectedVersion.value ? Number(result.version||selectedVersion.value+1) : 1
     message.value=`Draft #${result.draft_id} saved. ${validated.selected_count} questions selected; ${validated.planned_total_marks} planned marks. No official exam was published.`
     emit('message',message.value)
     const data=await api.academicSuite.drafts(oid)
-    if(oid===String(props.offeringId))drafts.value=Array.isArray(data?.drafts)?data.drafts:[]
-  }catch(e){error.value=e?.message||'Draft could not be saved. Reload before retrying if another session changed it.'}
-  finally{busy.value=false}
+    if(epoch===requestEpoch&&account===getAuthEpoch()&&oid===String(props.offeringId))drafts.value=Array.isArray(data?.drafts)?data.drafts:[]
+  }catch(e){if(epoch===requestEpoch&&account===getAuthEpoch())error.value=e?.message||'Draft could not be saved. Reload before retrying if another session changed it.'}
+  finally{if(epoch===requestEpoch&&account===getAuthEpoch())busy.value=false}
 }
-watch(()=>props.offeringId,()=>{++requestEpoch;drafts.value=[];reset();if(validOffering.value)void refresh()},{immediate:true})
+watch(()=>[props.offeringId,auth.state.user],()=>{++requestEpoch;drafts.value=[];bankRows.value=[];bankBusy.value=false;busy.value=false;reset();if(validOffering.value&&auth.state.user?.role==='INSTRUCTOR')void refresh()},{immediate:true,flush:'sync'})
 </script>
 <template>
 <section class="card" style="padding:20px;margin-bottom:18px" aria-labelledby="a32-draft-head">
@@ -144,7 +152,7 @@ watch(()=>props.offeringId,()=>{++requestEpoch;drafts.value=[];reset();if(validO
   <div v-else class="notice notice-info" style="margin-top:12px"><strong>{{preview.value.selected_count}} selected</strong> from {{preview.value.attached_count}} distinct questions · <strong>{{preview.value.planned_total_marks}} planned marks</strong> · {{form.sections.length}} sections</div>
   <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
     <button type="button" class="btn btn-primary" :disabled="!canSave" @click="save">{{selectedId ? `Save draft #${selectedId} (version ${selectedVersion})` : 'Create private draft'}}</button>
-    <button type="button" class="btn btn-secondary" :disabled="busy" @click="reset">New draft</button>
+    <button type="button" class="btn btn-secondary" :disabled="busy" @click="reset">New draft</button><button v-if="selectedId" type="button" class="btn btn-soft" :disabled="busy" @click="forkDraft">Fork as independent practice draft</button>
     <button type="button" class="btn btn-soft" :disabled="busy||!validOffering" @click="refresh">Reload my drafts</button>
     <RouterLink class="btn btn-soft" to="/question-bank">Open question bank</RouterLink>
   </div>

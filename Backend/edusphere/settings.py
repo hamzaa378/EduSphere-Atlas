@@ -90,7 +90,7 @@ REST_FRAMEWORK = {
     ],
 
     "DEFAULT_PERMISSION_CLASSES": [
-        "rest_framework.permissions.IsAuthenticated",
+        "accounts.permissions.IsAcademicPrincipal",
     ],
 
     "DEFAULT_RENDERER_CLASSES": [
@@ -165,6 +165,7 @@ DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL','')
 
 QUIZ_JUDGE_ENABLED = os.getenv("QUIZ_JUDGE_ENABLED", "false").strip().lower() == "true"
 QUIZ_JUDGE_ISOLATED_CASES = os.getenv("QUIZ_JUDGE_ISOLATED_CASES", "false").strip().lower() == "true"
+QUIZ_JUDGE_ISOLATED_DATA_SCIENCE_CASES = os.getenv("QUIZ_JUDGE_ISOLATED_DATA_SCIENCE_CASES", "false").strip().lower() == "true"
 QUIZ_JUDGE_STRUCTURED_ASSESSMENTS = os.getenv("QUIZ_JUDGE_STRUCTURED_ASSESSMENTS", "false").strip().lower() == "true"
 QUIZ_JUDGE_REDIS_URL = os.getenv("QUIZ_JUDGE_REDIS_URL", "")
 QUIZ_JUDGE_REDIS_NAMESPACE = os.getenv("QUIZ_JUDGE_REDIS_NAMESPACE", "edusphere:judge")
@@ -208,3 +209,44 @@ EDU73_GRADE_GOVERNANCE_ENABLED = os.getenv("EDU73_GRADE_GOVERNANCE_ENABLED", "0"
 
 # Migration34 activation (never automatically applies DDL).
 EDU75_FINAL_WORKFLOWS_ENABLED = os.getenv("EDU75_FINAL_WORKFLOWS_ENABLED", "0") == "1"
+
+# RC2-C opt-in authentication controls. Keep the existing staging defaults.
+import json as _json
+AUTH_REDIS_URL = os.getenv('AUTH_REDIS_URL','')
+AUTH_REDIS_NAMESPACE = os.getenv('AUTH_REDIS_NAMESPACE','edusphere-auth')
+ADMIN_MFA_REQUIRED = os.getenv('ADMIN_MFA_REQUIRED','false').lower() == 'true'
+ADMIN_MFA_SECRETS = _json.loads(os.getenv('ADMIN_MFA_SECRETS_JSON','{}'))
+if not isinstance(ADMIN_MFA_SECRETS,dict):raise RuntimeError('Invalid administrator MFA configuration.')
+if ADMIN_MFA_REQUIRED and (not AUTH_REDIS_URL or not ADMIN_MFA_SECRETS):
+    raise RuntimeError('Administrator MFA requires provisioned secrets and shared Redis.')
+PRODUCTION_TLS_REQUIRED = os.getenv('PRODUCTION_TLS_REQUIRED','false').lower() == 'true'
+if PRODUCTION_TLS_REQUIRED:
+    if DEBUG or '*' in ALLOWED_HOSTS or not ALLOWED_HOSTS or len(SECRET_KEY)<32 or len(JWT_SECRET)<32 or SECRET_KEY==JWT_SECRET or any(key.startswith('REPLACE_') for key in (SECRET_KEY,JWT_SECRET)):
+        raise RuntimeError('Production TLS requires explicit hosts, DEBUG=false and distinct strong signing keys.')
+    if not AUTH_REDIS_URL or not ADMIN_MFA_REQUIRED:
+        raise RuntimeError('Production TLS profile requires shared authentication admission and administrator MFA.')
+    if not CORS_ALLOWED_ORIGINS or any(not x.startswith('https://') for x in CORS_ALLOWED_ORIGINS):
+        raise RuntimeError('Production CORS origins must use HTTPS.')
+    # Trust the scheme header only after ingress middleware checks the peer.
+    MIDDLEWARE.insert(0,"core.production_ingress.ProductionIngressMiddleware")
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_HSTS_SECONDS = 31536000
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+
+DATA_UPLOAD_MAX_NUMBER_FILES = 1
+
+# RC2-D supplemental single-host state and optional pre-storage scanner.
+RC2D_LOCAL_STATE_PATH = os.getenv("RC2D_LOCAL_STATE_PATH", "")
+RC2D_UPLOAD_SCANNER = os.getenv("RC2D_UPLOAD_SCANNER", "")
+RC2D_UPLOAD_SCAN_REQUIRED = os.getenv("RC2D_UPLOAD_SCAN_REQUIRED", "false").lower()=="true"
+JWT_ABSOLUTE_SESSION_DAYS = int(os.getenv("JWT_ABSOLUTE_SESSION_DAYS", "30"))
+JWT_ADMIN_SESSION_DAYS = int(os.getenv("JWT_ADMIN_SESSION_DAYS", "1"))
+if not 1 <= JWT_ADMIN_SESSION_DAYS <= JWT_ABSOLUTE_SESSION_DAYS <= 90:
+    raise RuntimeError("Invalid absolute session lifetime policy.")
+
+JWT_ADMIN_REAUTH_MINUTES = int(os.getenv("JWT_ADMIN_REAUTH_MINUTES", "0"))
+if not 0 <= JWT_ADMIN_REAUTH_MINUTES <= 1440:raise RuntimeError("Invalid administrator reauthentication policy.")
+
+RC2E_ASSIGNED_REVIEWS_ENABLED = os.getenv('RC2E_ASSIGNED_REVIEWS_ENABLED','false').lower()=='true'

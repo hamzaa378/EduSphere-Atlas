@@ -72,6 +72,7 @@ urlpatterns=[
     path('assignments/<int:assignment_id>/deadline-extension/',advanced.DeadlineExtension.as_view()),
     path('offerings/<int:offering_id>/assessment-drafts/',views.AssessmentDraftList.as_view()),
     path('assessment-drafts/<int:draft_id>/',views.AssessmentDraftDetail.as_view()),
+    path('offerings/<int:offering_id>/reconciliation/',views.CourseReconciliation.as_view()),
     path('offerings/<int:offering_id>/gradebook/',views.CourseGradebook.as_view()),
     path('offerings/<int:target_id>/reuse-components/',views.CourseTemplateReuse.as_view()),
     path('marks/<int:mark_id>/amendments/',views.GradeAmendmentRequest.as_view()),

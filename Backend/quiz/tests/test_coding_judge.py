@@ -41,7 +41,7 @@ class CodingJudgeTests(TestCase):
         config=json.dumps({'languages':['python','c','cpp'],'tests':TESTS})
         outcome=json.dumps({'status':'graded','passed_weight':2,'total_weight':3,'passed':1,'total':2})
         proc=types.SimpleNamespace(returncode=0, stdout=outcome)
-        with patch.dict(sys.modules,{'django':fake_django,'django.conf':fake_conf}),patch.object(judge.shutil,'which',return_value='/usr/bin/docker'),patch.object(judge.subprocess,'run',return_value=proc) as runner:
+        with patch.dict(sys.modules,{'django':fake_django,'django.conf':fake_conf}),patch.object(judge.shutil,'which',return_value='/usr/bin/docker'),patch.object(judge,'bounded_run',return_value=proc) as runner:
             marks,correct,note=judge.evaluate_code(config,json.dumps({'language':'cpp','code':'int main(){}'}),10)
         self.assertEqual(str(marks),'6.67')
         self.assertFalse(correct)

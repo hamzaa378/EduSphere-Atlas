@@ -535,19 +535,28 @@ def auto_grade_attempt(attempt_id, recorder_user_id=None):
         raise BusinessRuleError("Quiz must be submitted before grading.")
     questions = load_questions(attempt_id)
     responses = load_responses(attempt_id)
+    from .verdict_history import enabled as history_enabled
+    capture_history = history_enabled()
     coding_results = {}
+    history_records = {}
+    coding_snapshot = {}
     for q in questions:
         if q['question_type'] != 'CODING':
             continue
         response = responses.get(int(q['question_id']), {})
+        diagnostics = []
+        coding_snapshot[int(q['question_id'])]=(q.get('coding_config'),response.get('response_text'),str(q['question_marks']))
         coding_results[int(q['question_id'])] = evaluate_code(
-            q.get('coding_config'), response.get('response_text'), q['question_marks']
+            q.get('coding_config'), response.get('response_text'), q['question_marks'],
+            **({'instructor_diagnostics': diagnostics} if capture_history else {})
         )
-    return _save_auto_grade_attempt(attempt_id, recorder_user_id, coding_results)
+        if diagnostics:
+            history_records[int(q['question_id'])] = (q.get('coding_config'), response.get('response_text'), str(q['question_marks']), diagnostics)
+    return _save_auto_grade_attempt(attempt_id, recorder_user_id, coding_results, history_records=history_records,coding_snapshot=coding_snapshot)
 
 
 @atomic_oracle
-def _save_auto_grade_attempt(attempt_id, recorder_user_id, coding_results):
+def _save_auto_grade_attempt(attempt_id, recorder_user_id, coding_results, *, history_records=None,coding_snapshot=None):
     attempt = load_attempt_for_grading(attempt_id)
     if not attempt:
         raise NotFoundError("Quiz attempt not found.")
@@ -557,6 +566,9 @@ def _save_auto_grade_attempt(attempt_id, recorder_user_id, coding_results):
     if attempt.get("enrollment_id") is None:
         raise BusinessRuleError("No active quiz enrollment found for the student.")
     lock_quiz_enrollment(int(attempt["enrollment_id"]))
+    refreshed=load_attempt_for_grading(attempt_id)
+    if not refreshed or refreshed!=attempt:
+        raise BusinessRuleError("Quiz enrollment or assessment changed. Retry grading.")
 
     if attempt["component_id"] is not None:
         attempt["recorder_user_id"] = load_recorder_user_id(
@@ -573,6 +585,10 @@ def _save_auto_grade_attempt(attempt_id, recorder_user_id, coding_results):
     questions = load_questions(attempt_id)
     responses = load_responses(attempt_id)
 
+    # Recheck even when optional private verdict persistence is disabled.
+    current={int(q['question_id']):(q.get('coding_config'),responses.get(int(q['question_id']),{}).get('response_text'),str(q['question_marks'])) for q in questions if q['question_type']=='CODING'}
+    if coding_snapshot is None or current!=coding_snapshot:
+        raise BusinessRuleError('Coding assessment changed during evaluation. Retry grading.')
     details = []
     total = Decimal("0")
     max_total = Decimal("0")
@@ -683,6 +699,13 @@ def _save_auto_grade_attempt(attempt_id, recorder_user_id, coding_results):
                 for q, awarded, correct, note in details
             ],
         )
+
+    if history_records:
+        from .verdict_history import append_history
+        actor=fetch_one(f"SELECT USER_ID FROM {object_name('STUDENT')} WHERE STUDENT_ID=?", (attempt['student_id'],))
+        if not actor: raise BusinessRuleError('Student identity unavailable for grading evidence.')
+        for qid,(raw,_answer,_marks,diagnostics) in history_records.items():
+            append_history(actor['user_id'], 'quiz', {'attempt_id':int(attempt_id),'question_id':qid,'grading_id':grading_id}, raw, diagnostics)
 
     # All three writes (grading header, question grades, component mark)
     # commit together. A failure anywhere rolls all of them back.

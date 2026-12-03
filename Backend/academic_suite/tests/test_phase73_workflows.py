@@ -23,6 +23,8 @@ class Grades(Tx):
         self.p=dict(calculated_percent=90.,band_count=1.,proposed_grade='A',published_grade=None,lock_state='UNLOCKED',offering_status='CLOSED',enrollment_status='ENROLLED',total_weight=100.,missing_marks=0.,semester_id=1.,offering_id=2.,course_code='C1',student_id=2.,approved_grade=None,approved_at=None)
     def term(self,term):return self.l
     def publication(self,e):return self.p
+    def lock_enrollment(self,e):return {'enrollment_id':e}
+    def reconciliation(self,user,offering,e):return dict(ready=True,blockers=[],weighted_percent=str(self.p['calculated_percent']),proposed_grade=self.p['proposed_grade'])
     def change_lock(self,term,rev,state,actor,reason):self.l.update(revision=rev+1,lock_state=state,actor_id=actor,reason=reason)
     def approve(self,e,pct,grade,actor,reason):self.p.update(published_grade=grade,approved_grade=grade);self.audit()
 class GradeTests(unittest.TestCase):

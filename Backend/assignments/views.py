@@ -131,6 +131,12 @@ class AssignmentSubmissionView(APIView):
         assignment_id
     ):
 
+        if not isinstance(request.data, Mapping):
+            raise ValidationError('Expected an object request body.')
+        if hasattr(request.data,'getlist') and any(len(request.data.getlist(k))!=1 for k in request.data):
+            raise ValidationError('Duplicate submission fields.')
+        if set(request.FILES)-{'file'}:
+            raise ValidationError('Only one submission attachment is permitted.')
         result = AssignmentService.submit_assignment(
 
             user_id=request.user.user_id,
@@ -235,8 +241,9 @@ class AssignmentSubmissionContentView(APIView):
             data = raw if isinstance(raw, bytes) else bytes(raw)
             response = HttpResponse(data, content_type='application/octet-stream')
             name = str(item['submission_file_name'] or 'submission.bin')
-            response['Content-Disposition'] = f"attachment; filename*=UTF-8''{quote(name)}"
+            response['Content-Disposition'] = f"attachment; filename*=UTF-8''{quote(name, safe='')}"
             response['X-Content-Type-Options'] = 'nosniff'
+            response['Content-Security-Policy'] = "sandbox; default-src 'none'"
         else:
             response = Response({
                 'submission_id': item['submission_id'],
@@ -418,4 +425,15 @@ class AssignmentVersionComparisonView(APIView):
                                   request.user.instructor_id, assignment_id, first, second)
         response = Response(result)
         response['Cache-Control'] = 'private, no-store'
+        return response
+
+
+class AssignmentReusePreviewView(APIView):
+    permission_classes=[IsInstructor]
+    def get(self,request,assignment_id):
+        from .rc2d_reuse import preview,rubric_preview
+        target=request.query_params.get('rubric_target_id')
+        result=rubric_preview(request.user,assignment_id,target) if target is not None else preview(request.user,assignment_id,request.query_params.get('target_offering_id'))
+        response=Response(result)
+        response['Cache-Control']='private, no-store'
         return response
