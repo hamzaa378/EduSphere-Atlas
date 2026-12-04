@@ -58,3 +58,11 @@ class ResearchReassign(AdminBase):
     def post(self,request,student_id,semester_id):
         from .phase63_supervisor import reassign
         r.require_enabled();return reply(reassign(request.user,student_id,semester_id,request.data,r.OracleAcademic()))
+
+class PublishedCourseQuality(StaffBase):
+    def get(self,request,offering_id):
+        from .rc3d_quality import report
+        r.require_enabled()
+        response=reply(report(request.user,offering_id,r.OracleAcademic(),instructor_owns_offering))
+        response['Cache-Control']='no-store, private'
+        return response

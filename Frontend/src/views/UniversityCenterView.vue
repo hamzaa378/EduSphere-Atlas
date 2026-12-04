@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppShell from '../components/AppShell.vue'
 import { useRoute, useRouter } from 'vue-router'
 import FinalWorkflows from '../components/university/FinalWorkflows.vue'
@@ -47,7 +47,11 @@ let generation=0
 const clear=()=>{generation++;moderationFilter.value='ALL';queueReason.value='';queueTicket.value='';data.value=null;results.value={};preview.value=null;attainment.value=null;components.value=[];error.value='';message.value=''}
 watch([tab,term,offering,source],()=>{ids.value=[];clear()},{flush:'sync'})
 watch([outcome,threshold,components],()=>{attainment.value=null},{deep:true,flush:'sync'})
+let rosterRead=0
 watch([ids,copy,csv],()=>{preview.value=null},{deep:true,flush:'sync'})
+onUnmounted(()=>{generation++;rosterRead++})
+async function readRosterFile(event){const file=event.target.files?.[0];event.target.value='';if(!admin.value||tab.value!=='roster'||busy.value||!file)return;const read=++rosterRead,g=generation,e=getAuthEpoch(),u=auth.state.user,oid=offering.value,prior=csv.value;preview.value=null;error.value='';if(file.size>8192){error.value='CSV file exceeds 8192 bytes.';return}try{const value=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(read===rosterRead&&g===generation&&e===getAuthEpoch()&&u===auth.state.user&&oid===offering.value&&prior===csv.value&&!busy.value)csv.value=value}catch(err){if(read===rosterRead&&g===generation&&e===getAuthEpoch())error.value='Roster file must be valid UTF-8 CSV.'}}
+
 watch(()=>auth.state.user?.username,()=>{clear();terms.value=[];offerings.value=[];ready.value=false;capabilities.value=null;taskFilter.value='';reportFilter.value='';tab.value=defaultTab()},{flush:'sync'})
 async function work(fn){if(busy.value)return;busy.value=true;error.value='';message.value='';const g=++generation,epoch=getAuthEpoch();const current=()=>g===generation&&epoch===getAuthEpoch();try{await fn(current)}catch(e){if(current())error.value=e?.message||'Request failed.'}finally{busy.value=false}}
 async function load(){if(busy.value)return;clear();ready.value=false;await work(async current=>{let ts=[],os=[];if(admin.value){const p=await api.adminManagement.semesterPlanner();ts=rows(p.semesters);os=rows(p.offerings)}else{os=rows(await (student.value?api.academics.offerings(1,200):api.academics.instructorOfferings()))}const cap=await u.capabilities();if(!current())return;terms.value=ts;offerings.value=os;capabilities.value=cap;ready.value=true;term.value=ts[0]?.semester_id||'';source.value=ts[1]?.semester_id||'';offering.value=(student.value?os.filter(o=>o.offering_status==='OPEN'):os)[0]?.offering_id||''})}
@@ -97,7 +101,7 @@ onMounted(load)
       <template v-if="['bundle','rollover','roster'].includes(tab)">
         <template v-if="tab==='rollover'"><p>Creates selected planned offerings only. No enrollment, marks, attempts or submissions are copied.</p><label>Source semester<select v-model="source" :disabled="busy"><option v-for="t in terms" :key="t.semester_id" :value="t.semester_id">{{termLabel(t)}}</option></select></label><label class="uc-check"><input v-model="copy" type="checkbox" :disabled="busy"> Copy active instructor assignments</label></template>
         <template v-if="tab!=='roster'"><p>Select {{tab==='bundle'?'2–8 open offerings in the same semester':'1–50 source offerings'}}.</p><div class="uc-selection"><label v-for="o in (tab==='bundle'?openOfferings:sourceOfferings)" :key="o.offering_id" class="uc-check"><input v-model="ids" type="checkbox" :value="o.offering_id" :disabled="busy">{{label(o)}} · {{o.semester_name||o.offering_status}}</label></div></template>
-        <label v-else>Roster CSV (student_id header, up to 50 students)<textarea v-model="csv" rows="6" :disabled="busy"></textarea></label>
+        <template v-else><label>Roster CSV file (UTF-8, maximum 8192 bytes)<input type="file" accept=".csv,text/csv" :disabled="busy" @change="readRosterFile"></label><label>Roster CSV (student_id header, up to 50 students)<textarea v-model="csv" rows="6" :disabled="busy"></textarea></label></template>
         <button class="btn btn-primary" :disabled="busy||(tab==='bundle'&&(ids.length<2||ids.length>8))||(tab==='rollover'&&(!source||!term||source===term||!ids.length||ids.length>50))||(tab==='roster'&&!offering)" @click="makePreview">Generate server preview</button>
         <div v-if="preview" class="uc-report"><h2>{{preview.result.can_commit?'Ready for explicit confirmation':'Review required'}}</h2><p v-if="preview.result.blockers">{{fmt(preview.result.blockers.map(x=>typeof x==='object'?`${names[x.offering_id]||x.offering_id}: ${pretty(x.reason)}`:x))}}</p><div v-for="row in preview.result.offerings||preview.result.students||[]" :key="row.offering_id||row.source_offering_id||row.student_id"><strong>{{names[row.offering_id||row.source_offering_id]||('Record '+(row.student_id||row.offering_id||row.source_offering_id))}}</strong> · {{fmt(row.blockers || row.reasons || (row.registration_policy?.policy_blockers?.length ? row.registration_policy.policy_blockers : null) || row.offering_status || row.status)}}</div><p>Preview expires and is revalidated by the server at commit.</p><button class="btn btn-primary" :disabled="busy||!preview.result.can_commit||!preview.result.preview_token" @click="commit">Confirm and commit</button></div>
       </template>

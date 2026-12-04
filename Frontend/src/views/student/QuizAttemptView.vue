@@ -217,24 +217,31 @@ function startTimer(isNew=false){
   const tick=()=>{remaining.value=Math.max(0,duration-Math.floor((Date.now()-started)/1000));if(remaining.value<=0&&!submitted.value&&!submitting.value){clearInterval(timer);toast.error('Time is up. Finalizing answers saved before the deadline.');submitQuiz(true)}}
   tick();if(remaining.value>0)timer=setInterval(tick,1000)
 }
+let initializationGeneration=0
 async function initialize(){
+  const ticket=++initializationGeneration,epoch=getAuthEpoch(),id=quizId.value
+  const current=()=>ticket===initializationGeneration&&epoch===getAuthEpoch()&&id===quizId.value
+  clearInterval(timer);clearTimeout(autosaveTimer)
   loading.value=true;error.value=null;pendingAttempt.value=null;pendingError.value=''
   let startedNow=false
   try{
     try {
-      content.value=await api.quizzes.content(quizId.value)
-      attemptId.value=content.value.attempt_id
+      const loaded=await api.quizzes.content(id);if(!current())return
+      content.value=loaded;attemptId.value=content.value.attempt_id
     } catch(e) {
+      if(!current())return
       if (!isQuizAttemptRequired(e)) throw e
-      const pending=await api.quizzes.pendingAttempt(quizId.value)
+      const pending=await api.quizzes.pendingAttempt(id);if(!current())return
       if (pending?.attempt_id) {
         pendingAttempt.value=pending
         return
       }
-      const started=await api.quizzes.startAttempt(quizId.value)
+      const started=await api.quizzes.startAttempt(id);if(!current())return
       attemptId.value=started.attempt_id
-      startedNow=true
-      content.value=await api.quizzes.content(quizId.value)
+      startedNow=!started.recovered
+      const loaded=await api.quizzes.content(id);if(!current())return
+      if(Number(loaded.attempt_id)!==Number(started.attempt_id))throw new Error('Attempt changed. Reload before answering.')
+      content.value=loaded
     }
     initializeAnswers()
     restoreIntegrityQueue()
@@ -242,8 +249,8 @@ async function initialize(){
     try { const saved=JSON.parse(sessionStorage.getItem(flagKey.value)||'[]');flagged.value=Array.isArray(saved)?saved:[] } catch { flagged.value=[] }
     startTimer(startedNow)
   } catch(e) {
-    error.value=errorPresentation(e,'quiz')
-  } finally { loading.value=false }
+    if(current())error.value=errorPresentation(e,'quiz')
+  } finally { if(current())loading.value=false }
 }
 async function finalizePending(){
   const id=pendingAttempt.value?.attempt_id
@@ -355,7 +362,7 @@ onMounted(() => {
   void initialize()
 })
 onUnmounted(() => {
-  executionContext++
+  initializationGeneration++;executionContext++
   document.removeEventListener('visibilitychange', onQuizVisibilityChange)
   clearInterval(timer)
   clearInterval(integrityTimer)

@@ -196,10 +196,12 @@ class AdminOfferingService:
                 raise ValidationError("end_time must be later than start_time.")
 
         instructor_ids = data.get("instructor_ids") or []
-        try:
-            instructor_ids = sorted({int(x) for x in instructor_ids})
-        except (TypeError, ValueError) as exc:
-            raise ValidationError("instructor_ids must contain integer IDs.") from exc
+        def ids(values):
+            if not isinstance(values,list) or len(values)>50 or any(type(x) is not int or not 1<=x<=2147483647 for x in values) or len(values)!=len(set(values)):
+                raise ValidationError('Provide up to 50 distinct positive instructor IDs.')
+            return sorted(values)
+        instructor_ids=ids(instructor_ids)
+        if expected_ids is not None:expected_ids=ids(expected_ids)
         active = get_active_instructors_by_ids(instructor_ids)
         if len(active) != len(instructor_ids):
             raise ValidationError("Every assigned instructor must exist and have an ACTIVE account.")
@@ -226,21 +228,23 @@ class AdminOfferingService:
         return get_offering_instructors(offering_id)
 
     @staticmethod
-    def replace_instructors(actor_user_id, user_role, offering_id, instructor_ids):
+    def replace_instructors(actor_user_id, user_role, offering_id, instructor_ids, expected_ids=None):
         require_role(user_role, [Roles.ADMIN])
         offering_id = _positive_int(offering_id, "offering_id")
         if not get_offering_admin(offering_id):
             raise NotFoundError("Offering not found.")
         if instructor_ids is None:
             raise ValidationError("instructor_ids is required.")
-        try:
-            instructor_ids = sorted({int(x) for x in instructor_ids})
-        except (TypeError, ValueError) as exc:
-            raise ValidationError("instructor_ids must contain integer IDs.") from exc
+        def ids(values):
+            if not isinstance(values,list) or len(values)>50 or any(type(x) is not int or not 1<=x<=2147483647 for x in values) or len(values)!=len(set(values)):
+                raise ValidationError('Provide up to 50 distinct positive instructor IDs.')
+            return sorted(values)
+        instructor_ids=ids(instructor_ids)
+        if expected_ids is not None:expected_ids=ids(expected_ids)
         active = get_active_instructors_by_ids(instructor_ids)
         if len(active) != len(instructor_ids):
             raise ValidationError("Every assigned instructor must exist and have an ACTIVE account.")
-        return replace_offering_instructors(actor_user_id, offering_id, instructor_ids)
+        return replace_offering_instructors(actor_user_id, offering_id, instructor_ids, expected_ids)
 
 
 class AdminGradingService:

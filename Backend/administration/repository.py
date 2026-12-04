@@ -9,6 +9,7 @@ scheme edits atomic.
 from database.connection import oracle_connection, row_to_dict
 from database.query import fetch_all, fetch_one
 from database.schema import object_name
+from core.exceptions import BusinessRuleError,NotFoundError,ValidationError
 
 
 def list_departments():
@@ -186,7 +187,7 @@ def get_active_instructors_by_ids(instructor_ids):
         FROM {object_name('INSTRUCTOR')} i
         JOIN {object_name('LMS_USER')} u ON u.User_ID=i.User_ID
         WHERE i.Instructor_ID IN ({markers})
-          AND u.Account_Status='ACTIVE'
+          AND u.Account_Status='ACTIVE' AND u.Role='INSTRUCTOR'
         """,
         tuple(instructor_ids),
     )
@@ -374,9 +375,19 @@ def create_offering(actor_user_id, data, instructor_ids):
     return get_offering_admin(offering_id)
 
 
-def replace_offering_instructors(actor_user_id, offering_id, instructor_ids):
+def replace_offering_instructors(actor_user_id, offering_id, instructor_ids, expected_ids=None):
     with oracle_connection(commit=True) as conn:
         cursor = conn.cursor()
+        cursor.execute(f"SELECT OFFERING_ID FROM {object_name('COURSE_OFFERING')} WHERE OFFERING_ID=? FOR UPDATE", (offering_id,))
+        if cursor.fetchone() is None:raise NotFoundError('Offering not found.')
+        cursor.execute(f"SELECT INSTRUCTOR_ID FROM {object_name('OFFERING_INSTRUCTOR')} WHERE OFFERING_ID=? ORDER BY INSTRUCTOR_ID", (offering_id,))
+        current=sorted(int(row[0]) for row in cursor.fetchall())
+        if expected_ids is not None and current!=expected_ids:raise BusinessRuleError('Instructor assignments changed; reload before saving.')
+        # Recheck active accounts inside the parent transaction before any replacement.
+        if instructor_ids:
+            placeholders=','.join('?' for _ in instructor_ids)
+            cursor.execute(f"SELECT i.INSTRUCTOR_ID FROM {object_name('INSTRUCTOR')} i JOIN {object_name('LMS_USER')} u ON u.USER_ID=i.USER_ID WHERE i.INSTRUCTOR_ID IN ({placeholders}) AND u.ACCOUNT_STATUS='ACTIVE' AND u.ROLE='INSTRUCTOR'",tuple(instructor_ids))
+            if sorted(int(row[0]) for row in cursor.fetchall())!=instructor_ids:raise ValidationError('Assigned instructors must have active instructor accounts.')
         cursor.execute(
             f"DELETE FROM {object_name('OFFERING_INSTRUCTOR')} WHERE Offering_ID=?",
             (offering_id,),

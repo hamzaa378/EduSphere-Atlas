@@ -9,7 +9,8 @@ import json
 import keyword
 import math
 import re
-from quiz.project_bundle import pack, unpack
+from quiz.project_bundle import pack
+from quiz.rc3c_source_validation import strict_unpack as unpack
 
 RUBY_KEYWORDS = frozenset('alias and begin break case class def defined do else elsif end ensure false for if in module next nil not or redo rescue retry return self super then true undef unless until when while yield __FILE__ __LINE__ __ENCODING__ BEGIN END'.split())
 
@@ -30,7 +31,9 @@ def canonical(value):
             for x in v: check(x, depth+1)
             return
         if isinstance(v, dict) and len(v) <= 64 and all(isinstance(k,str) for k in v):
-            for x in v.values(): check(x, depth+1)
+            for k,x in v.items():
+                k.encode('utf-8')
+                check(x, depth+1)
             return
         raise ValueError('Unsupported or oversized JSON value.')
     check(value)

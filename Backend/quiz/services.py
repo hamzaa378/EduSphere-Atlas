@@ -1239,13 +1239,9 @@ class QuizService:
             raise PermissionDeniedError("You may only modify your own unused questions.")
         if question["question_type"] != "NUMERICAL":
             raise ValidationError("Numeric grading rules are only valid for NUMERICAL questions.")
-        try:
-            expected_value = float(expected_value)
-            tolerance = float(tolerance)
-        except (TypeError, ValueError) as exc:
-            raise ValidationError("expected_value and tolerance must be numeric.") from exc
-        if tolerance < 0:
-            raise ValidationError("tolerance cannot be negative.")
+        from .rc3b_exchange import numeric
+        expected_value=Decimal(numeric(expected_value))
+        tolerance=Decimal(numeric(tolerance,tolerance=True))
         set_numeric_rule(int(question_id), expected_value, tolerance)
         return {"message": "Numeric grading rule saved."}
 
@@ -1503,11 +1499,23 @@ class QuizService:
         require_role(user_role, [Roles.STUDENT])
         validate_positive_integer(quiz_id, "quiz_id")
 
-        quiz = get_quiz(quiz_id)
+        quiz = get_quiz_context(int(quiz_id))
         if not quiz:
             raise NotFoundError("Quiz not found.")
-        lock_quiz_for_authoring(int(quiz_id))
-
+        if not lock_quiz_for_authoring(int(quiz_id)):
+            raise NotFoundError("Quiz not found.")
+        # An ambiguous network retry must not allocate another attempt or
+        # regenerate an existing student's variant snapshot.
+        from assignments.repository import student_has_assignment_offering
+        quiz=get_quiz_context(int(quiz_id))
+        if not quiz or not student_has_assignment_offering(int(student_id),int(quiz['offering_id'])):
+            raise PermissionDeniedError('Active course enrollment required.')
+        pending=get_pending_attempt_for_student_quiz(int(student_id),int(quiz_id))
+        if pending:
+            state=get_attempt_submission_state(int(pending['attempt_id']))
+            if state and state.get('submission_state')=='READY':
+                return {'message':'Existing quiz attempt recovered','attempt_id':int(pending['attempt_id']),'attempt_no':int(pending['attempt_no']),'recovered':True}
+            raise BusinessRuleError('Finalize the existing closed or expired attempt before starting another.')
         attempt = start_quiz_attempt(int(quiz_id), int(student_id))
         if not attempt:
             raise ValidationError(

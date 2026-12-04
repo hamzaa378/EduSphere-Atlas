@@ -1,5 +1,7 @@
 <script setup>
 import { courseResourceLink } from '../../utils/lmsNavigation.js'
+import PracticeAssignmentReviews from './PracticeAssignmentReviews.vue'
+import SavedDiscussions from './SavedDiscussions.vue'
 import OfficialGroups from './OfficialGroups.vue'
 import AssignedPeerReviews from './AssignedPeerReviews.vue'
 import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
@@ -124,9 +126,11 @@ onMounted(()=>{if(auth.state.user)refresh()})
     </div>
     <p v-if="error" class="notice notice-error" role="alert">{{error}}</p>
     <div class="community-tabs" role="tablist" aria-label="Community areas">
-      <button v-for="tab in [['discussions','Discussions & Q&A'],['notes','My notes & bookmarks'],['groups','Practice groups'],['official','Official groups'],...(student||instructor?[['peer','Assigned reviews']]:[])]" :key="tab[0]" type="button" role="tab" :aria-selected="mode===tab[0]" :class="{'is-active':mode===tab[0]}" @click="mode=tab[0]">{{tab[1]}}</button>
+      <button v-for="tab in [['discussions','Discussions & Q&A'],['notes','My notes & bookmarks'],['groups','Practice groups'],['official','Official groups'],...(student||instructor?[['peer','Assigned reviews'],['practice-review','Practice assignment reviews'],['saved-discussions','Saved discussions']]:[])]" :key="tab[0]" type="button" role="tab" :aria-selected="mode===tab[0]" :class="{'is-active':mode===tab[0]}" @click="mode=tab[0]">{{tab[1]}}</button>
     </div>
     <AssignedPeerReviews v-if="mode==='peer'&&(student||instructor)" :offering-id="offeringId" :topics="roots" :roster="roster" />
+    <PracticeAssignmentReviews v-else-if="mode==='practice-review'&&(student||instructor)" :offering-id="offeringId" :assignments="assignments"/>
+    <SavedDiscussions v-else-if="mode==='saved-discussions'&&(student||instructor)" :offering-id="offeringId" :topics="roots"/>
     <section v-else-if="mode==='discussions'" class="community-stack">
       <form v-if="canPost" class="community-card" @submit.prevent="createTopic">
         <h3>Start a conversation</h3>

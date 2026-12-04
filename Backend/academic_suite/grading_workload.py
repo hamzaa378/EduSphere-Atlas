@@ -78,8 +78,8 @@ def grading_workload(user, offering_id=None):
           ORDER BY a.ASSIGNMENT_ID FETCH FIRST 101 ROWS ONLY''',(oid,oid))
         quizzes=fetch_all(f'''SELECT q.QUIZ_ID AS ACTIVITY_ID,q.QUIZ_TITLE AS TITLE,
           COUNT(CASE WHEN qa.SUBMITTED_AT IS NOT NULL THEN 1 END) AS SUBMITTED_COUNT,
-          SUM(CASE WHEN qa.SUBMITTED_AT IS NOT NULL AND g.GRADING_ID IS NULL THEN 1 ELSE 0 END) AS PENDING_COUNT,
-          SUM(CASE WHEN qa.SUBMITTED_AT IS NOT NULL AND g.GRADING_ID IS NOT NULL THEN 1 ELSE 0 END) AS REVIEWED_COUNT
+          SUM(CASE WHEN qa.SUBMITTED_AT IS NOT NULL AND (g.GRADING_ID IS NULL OR g.GRADING_STATUS NOT IN ('REVIEWED','RELEASED') OR g.GRADING_STATUS IS NULL) THEN 1 ELSE 0 END) AS PENDING_COUNT,
+          SUM(CASE WHEN qa.SUBMITTED_AT IS NOT NULL AND g.GRADING_STATUS IN ('REVIEWED','RELEASED') THEN 1 ELSE 0 END) AS REVIEWED_COUNT
           FROM {t('QUIZ')} q
           LEFT JOIN {t('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=q.COMPONENT_ID
           LEFT JOIN {t('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
@@ -95,5 +95,5 @@ def grading_workload(user, offering_id=None):
             'totals':{'pending':sum(x['pending_count'] for x in activities),
                       'submitted':sum(x['submitted_count'] for x in activities),
                       'reviewed':sum(x['reviewed_count'] for x in activities)},
-            'semantics':'Assignment counts reflect latest submission per student. Quiz pending counts mean submitted attempts without grading records. These are not individual marks.',
+            'semantics':'Assignment counts reflect latest submission per student. Quiz pending counts include submitted attempts not yet reviewed or released, including auto-graded attempts awaiting release review. These are not individual marks.',
             'limit_per_kind_per_offering':MAX_ACTIVITIES}

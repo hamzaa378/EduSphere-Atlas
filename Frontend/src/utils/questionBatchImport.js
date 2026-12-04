@@ -52,7 +52,7 @@ export function parseQuestionImport(filename, content, {allowInvalidRows=false}=
       return {question_type:letters.length>1?'MCQ_MULTI':'MCQ_SINGLE',question_text:entry.question_text,topic:entry.topic||'',options:available.map(k=>({text:entry[k],correct:letters.includes(k.slice(-1).toUpperCase())}))}
       }catch(e){if(!allowInvalidRows)throw e;return {question_text:row[keys.indexOf('question_text')]||'',import_row_error:e.message}}
     })
-  } else throw new Error('Use a .csv (MCQ) or .json (MCQ or coding) file.')
+  } else throw new Error('Use a .csv (objective) or .json (static questions) file.')
   if (questions.length < 1 || questions.length > 50) throw new Error('Import 1–50 questions per file.')
   return {questions}
 }
@@ -61,6 +61,14 @@ export function exampleQuestionImport() {
   return JSON.stringify({questions:[
     {question_type:'MCQ_SINGLE',question_text:'Which data structure is FIFO?',topic:'Data structures',options:[
       {text:'Stack',correct:false},{text:'Queue',correct:true},{text:'Tree',correct:false},{text:'Set',correct:false}]},
+    {question_type:'MCQ_MULTI',question_text:'Select both even numbers.',options:[{text:'2',correct:true},{text:'3',correct:false},{text:'4',correct:true}]},
+    {question_type:'TRUE_FALSE',question_text:'An empty set has no members.',true_false_correct:'YES'},
+    {question_type:'NUMERICAL',question_text:'What is the value of pi to two decimals?',numeric_rule:{expected_value:'3.14',tolerance:'0.01'}},
+    {question_type:'ORDERING',question_text:'Order the numbers from smallest to largest.',ordered_items:['1','2','3']},
+    {question_type:'MATCHING',question_text:'Match each term with its definition.',pairs:[{left:'RAM',right:'Volatile memory'},{left:'SSD',right:'Persistent storage'}]},
+    {question_type:'SHORT_TEXT',question_text:'What does CPU stand for?',keywords:['central processing unit']},
+    {question_type:'FILL_BLANK',question_text:'Fill the two blanks: 1, __, __, 4.',keywords:['2','3']},
+    {question_type:'LONG_TEXT',question_text:'Explain normalization in your own words.'},
     {question_type:'CODING',question_text:'Print the value of the integer provided on standard input.',topic:'Input output',
       coding_config:{languages:['python'],tests:[{input:'4',expected_output:'4',weight:1,hidden:false},{input:'10',expected_output:'10',weight:1,hidden:true}]}}
   ]},null,2)

@@ -275,16 +275,36 @@ def create_submission(assignment_id, student_id, version, submission,
     )
 
 
-def get_submission_content(assignment_id, submission_id, *, student_id=None):
-    """Must only be called after verifying enrollment/owner or submission student."""
-    # A student must never cause another student's BLOB to be read into memory.
-    scope = ' AND STUDENT_ID=?' if student_id is not None else ''
-    params = (assignment_id, submission_id, student_id) if student_id is not None else (assignment_id, submission_id)
+def get_submission_content(assignment_id, submission_id, *, student_id=None, instructor_id=None):
+    """Read content only while the caller has current enrollment or teaching scope.
+
+    Both membership and object predicates are part of the content SELECT; an
+    earlier service-layer permission decision alone is insufficient. No unscoped
+    repository invocation is supported.
+    """
+    from accounts.oracle_identity import oracle_identity
+    if (student_id is None) == (instructor_id is None):
+        raise ValueError('Exactly one academic identity is required.')
+    if student_id is not None:
+        sid = oracle_identity(student_id)
+        scope = f"""AND s.STUDENT_ID=? AND EXISTS (
+            SELECT 1 FROM {object_name('ENROLLMENT')} e
+            WHERE e.STUDENT_ID=s.STUDENT_ID AND e.OFFERING_ID=COALESCE(gs.OFFERING_ID,a.OFFERING_ID)
+              AND e.ENROLLMENT_STATUS='ENROLLED')"""
+        params = (assignment_id, submission_id, sid)
+    else:
+        iid = oracle_identity(instructor_id)
+        scope = f"""AND EXISTS (SELECT 1 FROM {object_name('OFFERING_INSTRUCTOR')} oi
+            WHERE oi.OFFERING_ID=COALESCE(gs.OFFERING_ID,a.OFFERING_ID) AND oi.INSTRUCTOR_ID=?)"""
+        params = (assignment_id, submission_id, iid)
     return fetch_one(
-        f"""SELECT SUBMISSION_ID, STUDENT_ID, SUBMISSION_KIND, SUBMISSION_TEXT,
-               SOURCE_LANGUAGE, SUBMISSION_FILE, SUBMISSION_FILE_NAME, SUBMISSION_MIME
-            FROM {object_name('ASSIGNMENT_SUBMISSION')}
-            WHERE ASSIGNMENT_ID=? AND SUBMISSION_ID=?{scope}""",
+        f"""SELECT s.SUBMISSION_ID, s.STUDENT_ID, s.SUBMISSION_KIND, s.SUBMISSION_TEXT,
+               s.SOURCE_LANGUAGE, s.SUBMISSION_FILE, s.SUBMISSION_FILE_NAME, s.SUBMISSION_MIME
+            FROM {object_name('ASSIGNMENT_SUBMISSION')} s
+            JOIN {object_name('ASSIGNMENT')} a ON a.ASSIGNMENT_ID=s.ASSIGNMENT_ID
+            LEFT JOIN {object_name('ASSESSMENT_COMPONENT')} ac ON ac.COMPONENT_ID=a.COMPONENT_ID
+            LEFT JOIN {object_name('GRADING_SCHEME')} gs ON gs.SCHEME_ID=ac.SCHEME_ID
+            WHERE s.ASSIGNMENT_ID=? AND s.SUBMISSION_ID=? {scope}""",
         params,
     )
 

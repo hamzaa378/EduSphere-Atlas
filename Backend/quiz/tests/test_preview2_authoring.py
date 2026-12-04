@@ -21,9 +21,10 @@ def load_funcs(path, names, env, cls=None):
 
 class ImportTests(unittest.TestCase):
     def env(self):
-        import re
+        import re, hmac
+        from quiz.rc3b_exchange import TYPES, EXTRA_TYPES, extra_config, persist_extra
         svc=Mock();svc.question_bank.return_value=[];svc.create_question.return_value={'question_id':10}
-        return load_funcs(ROOT/'bulk_import.py',('normalize_import','question_fingerprint','run_import'),dict(re=re,ValidationError=ValidationError,Roles=Roles,require_role=require_role,oracle_transaction=nullcontext,QuizService=svc,MAX_IMPORT=50,MAX_TEXT=12000,validate_config=judge.validate_config,CodingConfigurationError=judge.CodingConfigurationError))
+        return load_funcs(ROOT/'bulk_import.py',('normalize_import','question_fingerprint','run_import'),dict(re=re,ValidationError=ValidationError,Roles=Roles,require_role=require_role,oracle_transaction=nullcontext,QuizService=svc,MAX_IMPORT=50,MAX_TEXT=12000,validate_config=judge.validate_config,CodingConfigurationError=judge.CodingConfigurationError,TYPES=TYPES,EXTRA_TYPES=EXTRA_TYPES,extra_config=extra_config,persist_extra=persist_extra,hmac=hmac,preview_token=lambda user,prepared:'test-token'))
     def test_preview_individual_errors_and_row_indices(self):
         e=self.env();r=e['run_import'](USER,{'dry_run':True,'questions':[Q,{'import_row_error':'bad'},dict(Q),dict(Q,question_text='Different?')]})
         self.assertEqual(r['count'],2);self.assertEqual([x['row'] for x in r['errors']],[2,3]);self.assertEqual([x['row'] for x in r['preview']],[1,4]);e['QuizService'].create_question.assert_not_called()

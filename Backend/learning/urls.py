@@ -23,3 +23,15 @@ urlpatterns = [
     path('lessons/<int:lesson_id>/completion/',views.LessonCompletionView.as_view()),
     path('offerings/<int:offering_id>/goal/',views.StudyGoalView.as_view()),
 ]
+
+from . import rc3a_views
+urlpatterns += [
+    path('offerings/<int:offering_id>/resources/',rc3a_views.ResourceLibraryView.as_view()),
+    path('offerings/<int:offering_id>/resources/<int:resource_id>/change/',rc3a_views.ResourceChangeView.as_view()),
+    path('offerings/<int:offering_id>/resources/<int:resource_id>/history/',rc3a_views.ResourceHistoryView.as_view()),
+    path('offerings/<int:offering_id>/resources/<int:resource_id>/download/',rc3a_views.ResourceDownloadView.as_view()),
+]
+urlpatterns += [
+    path('offerings/<int:offering_id>/export-template/',rc3a_views.TemplateExportView.as_view()),
+    path('offerings/<int:offering_id>/learner-preview/',rc3a_views.LearnerPreviewView.as_view()),
+]

@@ -48,11 +48,20 @@ def _connection_string() -> str:
 
 def _new_connection():
     timeout = int(os.getenv("ODBC_TIMEOUT_SECONDS", "5"))
+    statement_timeout = int(os.getenv("RC3G_ODBC_STATEMENT_TIMEOUT_SECONDS", "0"))
+    if not 0 <= statement_timeout <= 600:
+        raise ValueError("Invalid Oracle statement timeout configuration.")
     conn = pyodbc.connect(
         _connection_string(),
         autocommit=False,
         timeout=timeout,
     )
+    if statement_timeout:
+        try:
+            conn.timeout = statement_timeout
+        except Exception:
+            conn.close()
+            raise
     now = time.monotonic()
     _CONNECTION_STATE.created_at = now
     _CONNECTION_STATE.last_used_at = now
@@ -169,7 +178,7 @@ def oracle_connection(commit=False):
                 logger.debug("Oracle transaction committed")
             elif not getattr(_CONNECTION_STATE, "request_depth", 0):
                 conn.rollback()
-    except Exception as exc:
+    except BaseException as exc:
         in_transaction = bool(getattr(_CONNECTION_STATE, "tx_depth", 0))
         if in_transaction:
             _CONNECTION_STATE.tx_rollback_only = True
@@ -181,11 +190,13 @@ def oracle_connection(commit=False):
                 logger.error("Oracle rollback failed; handle discarded")
         # Never reuse a known-broken ODBC handle. We do NOT retry DML as doing
         # so could duplicate a write whose commit status is unknown.
-        if isinstance(exc, pyodbc.Error):
+        if isinstance(exc, pyodbc.Error) or not isinstance(exc, Exception):
             if in_transaction:
                 _CONNECTION_STATE.discard_after_transaction = True
             else:
                 close_thread_connection()
+        if not isinstance(exc, Exception):
+            raise
         message = _safe_db_error_message(exc)
         # Keep the underlying Oracle exception chained for operator diagnosis,
         # but do not log arbitrary statement text or user-supplied values.
@@ -289,7 +300,7 @@ def oracle_transaction():
                 raise DatabaseError("Database transaction rolled back after a failed statement.")
             conn.commit()
             logger.debug("Oracle unit of work committed")
-    except Exception as exc:
+    except BaseException as exc:
         _CONNECTION_STATE.tx_rollback_only = True
         if depth == 0:
             try:
@@ -297,7 +308,7 @@ def oracle_transaction():
             except Exception:
                 _CONNECTION_STATE.discard_after_transaction = True
                 logger.error("Oracle transaction rollback failed; handle discarded")
-            if isinstance(exc, pyodbc.Error):
+            if isinstance(exc, pyodbc.Error) or not isinstance(exc, Exception):
                 # COMMIT may have failed after the server disconnected.
                 # Never retry that transaction or reuse its old handle.
                 _CONNECTION_STATE.discard_after_transaction = True

@@ -18,8 +18,9 @@ test('Reject malformed CSV headers, insufficient rows and invalid answers',()=>{
 })
 test('JSON example includes coding configuration',()=>{
   const batch=parseQuestionImport('sample.json',exampleQuestionImport())
-  assert.equal(batch.questions.length,2)
-  assert.equal(batch.questions[1].question_type,'CODING')
+  assert.equal(batch.questions.length,10)
+  assert.equal(new Set(batch.questions.map(q=>q.question_type)).size,10)
+  assert.equal(batch.questions.find(q=>q.question_type==='CODING').coding_config.languages[0],'python')
 })
 test('Reject oversized and unclosed quoted inputs',()=>{
   assert.throws(()=>parseQuestionImport('x.json',' '.repeat(250001)),/250 KB/)

@@ -36,6 +36,15 @@ def security_summary():
             result['daily_history']=event_history()
             result['hourly_history']=hourly_history()
     except Exception:result['durable_status']='unavailable'
+    try:
+        from core.local_state import configured
+        from core.rc3g3_incidents import stored_summary
+        result['security_review']=stored_summary() if configured() else {'status':'disabled'}
+    except Exception:result['security_review']={'status':'unavailable'}
     from core.security_readiness import report
     result['readiness']=report()
+    from core.operational_metrics import metrics
+    result['operational_metrics']=metrics.snapshot()
+    from database.connection import connection_statistics
+    result['oracle_connection_counters']=connection_statistics()
     return result

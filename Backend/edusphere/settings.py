@@ -42,6 +42,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "core.operational_metrics.OperationalMetricsMiddleware",
     "core.security_headers.PrivateAPIResponseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -250,3 +251,25 @@ JWT_ADMIN_REAUTH_MINUTES = int(os.getenv("JWT_ADMIN_REAUTH_MINUTES", "0"))
 if not 0 <= JWT_ADMIN_REAUTH_MINUTES <= 1440:raise RuntimeError("Invalid administrator reauthentication policy.")
 
 RC2E_ASSIGNED_REVIEWS_ENABLED = os.getenv('RC2E_ASSIGNED_REVIEWS_ENABLED','false').lower()=='true'
+
+# RC3-A candidate Oracle resource library. Never activate against Migration 34 alone.
+RC3A_RESOURCE_LIBRARY_ENABLED = os.getenv('RC3A_RESOURCE_LIBRARY_ENABLED','false').lower()=='true'
+
+# Candidate formative group contribution evidence; requires verified Oracle schema.
+RC3B_GROUP_CONTRIBUTIONS_ENABLED = os.getenv('RC3B_GROUP_CONTRIBUTIONS_ENABLED','false').lower()=='true'
+
+# Optional private single-host practice execution queue; no official grade writes.
+RC3C_LAB_QUEUE_ENABLED = os.getenv('RC3C_LAB_QUEUE_ENABLED','false').lower()=='true'
+RC3C_LAB_QUEUE_PATH = os.getenv('RC3C_LAB_QUEUE_PATH','')
+
+# RC3-E supplemental saved discussions and Oracle practice review candidate.
+RC3E_TOPIC_FOLLOWS_ENABLED = os.getenv('RC3E_TOPIC_FOLLOWS_ENABLED','false').lower()=='true'
+RC3E_PRACTICE_REVIEW_ENABLED = os.getenv('RC3E_PRACTICE_REVIEW_ENABLED','false').lower()=='true'
+
+# RC3-F candidate features. Migration 34 remains the default baseline.
+RC3F_TEACHING_LIBRARY_ENABLED = os.getenv('RC3F_TEACHING_LIBRARY_ENABLED','false').lower()=='true'
+RC3F_COURSE_SUPPORT_ENABLED = os.getenv('RC3F_COURSE_SUPPORT_ENABLED','false').lower()=='true'
+RC3F_INSTITUTION_NAME = os.getenv('RC3F_INSTITUTION_NAME','')
+# Configuration readiness only: no OIDC token acceptance or login flow.
+RC3F_OIDC_ISSUER = os.getenv('RC3F_OIDC_ISSUER','')
+RC3F_OIDC_CLIENT_ID = os.getenv('RC3F_OIDC_CLIENT_ID','')

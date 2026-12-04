@@ -1,0 +1,52 @@
+# Optional same-host reverse proxy example. Replace ALL example values.
+# Backend must use a production WSGI server on 127.0.0.1:8002, never expose
+# its port or permit untrusted local processes. Build frontend with VITE_API_BASE_URL=/api.
+server {
+    listen 80;
+    server_name lms.example.invalid;
+    return 308 https://lms.example.invalid$request_uri;
+}
+server {
+    listen 443 ssl;
+    server_name lms.example.invalid;
+    ssl_certificate /secure/path/fullchain.pem;
+    ssl_certificate_key /secure/path/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_tickets off;
+    server_tokens off;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy no-referrer always;
+    root /srv/edusphere/Frontend/dist;
+    client_max_body_size 5m;
+    client_header_timeout 10s;
+    client_body_timeout 15s;
+    keepalive_timeout 30s;
+    send_timeout 30s;
+    # Do not log API request URLs (which may contain sensitive query data).
+    # Application aggregate counters remain available; protect error logs.
+    proxy_connect_timeout 5s;
+    proxy_send_timeout 30s;
+    # Forward only the verified ingress values, not user supplied forwarding headers.
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Atlas-Client-IP $remote_addr;
+    proxy_set_header X-Forwarded-For "";
+    proxy_set_header Forwarded "";
+    proxy_set_header X-Real-IP "";
+    proxy_request_buffering on;
+    proxy_read_timeout 300s;
+    location ~ ^/api/auth/(login|refresh|signup)/$ {
+        access_log off;
+        client_max_body_size 16k;
+        proxy_pass http://127.0.0.1:8002;
+    }
+    location /api/ {
+        access_log off;
+        proxy_pass http://127.0.0.1:8002;
+    }
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

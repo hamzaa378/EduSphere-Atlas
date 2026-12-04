@@ -50,13 +50,17 @@ def update_last_login(user_id: int):
     )
 
 
-def set_password_hash(user_id: int, password_hash: str):
+def set_password_hash(user_id: int, password_hash: str, *, expected=None):
     from database.connection import oracle_transaction
     from .auth_sessions import lock_account, _revoke_all_locked, SessionRejected
     from core.security_events import security_event
     table = object_name("LMS_USER")
     with oracle_transaction():
-        if not lock_account(user_id):raise SessionRejected('Account unavailable.')
+        current=lock_account(user_id)
+        if not current:raise SessionRejected('Account unavailable.')
+        if expected is not None:
+            from .recovery_policy import unchanged
+            if not unchanged(expected,current):raise SessionRejected('Account changed; restart recovery.')
         execute(f"UPDATE {table} SET Password_Hash = ? WHERE User_ID = ?",(password_hash,user_id))
         _revoke_all_locked(user_id)
     security_event('password_changed')

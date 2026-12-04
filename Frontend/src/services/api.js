@@ -4,6 +4,7 @@ const j = (body) => JSON.stringify(body)
 
 export const api = {
   academicSuite: {
+    gradeComparison: (id,csv) => request(`/academic-suite/offerings/${encodeURIComponent(id)}/grade-comparison/`,{method:'POST',body:j({csv})}).then(unwrap),
     reconciliation: (id,after=null) => request(`/academic-suite/offerings/${encodeURIComponent(id)}/reconciliation/${after?`?after=${encodeURIComponent(after)}`:''}`).then(unwrap),
     gradingWorkload: (offeringId=null) => request('/academic-suite/grading/workload/'+(offeringId?'?offering_id='+encodeURIComponent(offeringId):'')).then(unwrap),
     teachingBlueprint: id => request(`/academic-suite/offerings/${encodeURIComponent(id)}/teaching-blueprint/`).then(unwrap),
@@ -22,6 +23,13 @@ export const api = {
     assignmentReceipt: id => request(`/academic-suite/assignments/${encodeURIComponent(id)}/receipt/`).then(unwrap),
   },
   learning: {
+    resourceLibrary: (id,after=null,search='') => request(`/learning/offerings/${encodeURIComponent(id)}/resources/?${new URLSearchParams({search,...(after?{after}: {})})}`).then(unwrap),
+    createResource: (id,form) => request(`/learning/offerings/${encodeURIComponent(id)}/resources/`,{method:'POST',body:form}).then(unwrap),
+    changeResource: (id,rid,form) => request(`/learning/offerings/${encodeURIComponent(id)}/resources/${encodeURIComponent(rid)}/change/`,{method:'POST',body:form}).then(unwrap),
+    resourceHistory: (id,rid) => request(`/learning/offerings/${encodeURIComponent(id)}/resources/${encodeURIComponent(rid)}/history/`).then(unwrap),
+    resourceDownload: (id,rid,version=null) => requestBlob(`/learning/offerings/${encodeURIComponent(id)}/resources/${encodeURIComponent(rid)}/download/${version?`?version=${encodeURIComponent(version)}`:''}`),
+    exportTemplate: id => request(`/learning/offerings/${encodeURIComponent(id)}/export-template/`).then(unwrap),
+    learnerPreview: id => request(`/learning/offerings/${encodeURIComponent(id)}/learner-preview/`).then(unwrap),
     deliveryReadiness: id => request(`/learning/offerings/${encodeURIComponent(id)}/delivery-readiness/`).then(unwrap),
     path: (id, signal) => request(`/learning/offerings/${encodeURIComponent(id)}/path/`, signal ? {signal} : {}).then(unwrap),
     progressReport: id => request(`/learning/offerings/${encodeURIComponent(id)}/progress-report/`).then(unwrap),
@@ -60,6 +68,12 @@ export const api = {
     withdraw: id => request(`/grade-appeals/${encodeURIComponent(id)}/withdraw/`,{method:'POST',body:j({})}).then(unwrap),
   },
   collaboration: {
+    practiceReviews: (id,before=null) => request(`/collaboration/offerings/${encodeURIComponent(id)}/practice-reviews/${before==null?'':'?before='+encodeURIComponent(before)}`).then(unwrap),
+    offerReview: (id,data) => request(`/collaboration/offerings/${encodeURIComponent(id)}/practice-reviews/`,{method:'POST',body:j(data)}).then(unwrap),
+    practiceReview: (id,rid) => request(`/collaboration/offerings/${encodeURIComponent(id)}/practice-reviews/${encodeURIComponent(rid)}/`).then(unwrap),
+    reviewAction: (id,rid,data) => request(`/collaboration/offerings/${encodeURIComponent(id)}/practice-reviews/${encodeURIComponent(rid)}/`,{method:'POST',body:j(data)}).then(unwrap),
+    topicFollows: id => request(`/collaboration/offerings/${encodeURIComponent(id)}/topic-follows/`).then(unwrap),
+    followTopic: (id,pid,following) => request(`/collaboration/offerings/${encodeURIComponent(id)}/topic-follows/${encodeURIComponent(pid)}/`,{method:'PUT',body:j({following})}).then(unwrap),
     assignedReviews: (id,before=null) => request(`/collaboration/offerings/${encodeURIComponent(id)}/assigned-reviews/${before==null?'':'?before='+encodeURIComponent(before)}`).then(unwrap),
     createAssignedReview: (id,payload) => request(`/collaboration/offerings/${encodeURIComponent(id)}/assigned-reviews/create/`,{method:'POST',body:j(payload)}).then(unwrap),
     assignedReviewAction: (id,review,payload) => request(`/collaboration/offerings/${encodeURIComponent(id)}/assigned-reviews/${encodeURIComponent(review)}/action/`,{method:'POST',body:j(payload)}).then(unwrap),
@@ -86,6 +100,10 @@ export const api = {
     archiveTeam: id => request(`/collaboration/teams/${encodeURIComponent(id)}/archive/`,{method:'POST'}).then(unwrap),
   },
   studio: {
+    jobs: () => request('/quizzes/studio/jobs/').then(unwrap),
+    enqueue: payload => request('/quizzes/studio/jobs/',{method:'POST',body:j(payload)}).then(unwrap),
+    job: id => request(`/quizzes/studio/jobs/${encodeURIComponent(id)}/`).then(unwrap),
+    cancelJob: id => request(`/quizzes/studio/jobs/${encodeURIComponent(id)}/`,{method:'DELETE'}).then(unwrap),
     run: (payload) => request('/quizzes/studio/run/', { method: 'POST', body: j(payload), timeoutMs: 120000 }).then(unwrap),
   },
   core: {
@@ -120,6 +138,7 @@ export const api = {
     mySemesterMarkbook: () => request('/marks/my/semester-view/').then(unwrap),
   },
   insights: {
+    studentActionPlan: () => request('/insights/student/action-plan/').then(unwrap),
     privatePracticeHistory: (id,signal) => request(`/insights/offerings/${encodeURIComponent(id)}/private-practice-history/`, signal ? {signal} : {}).then(unwrap),
     verdictSummary: (id,signal) => request(`/insights/offerings/${encodeURIComponent(id)}/private-verdict-history/?summary=1`,{signal}).then(unwrap),
     verdictHistory: (id,before=null,signal) => request(`/insights/offerings/${encodeURIComponent(id)}/private-verdict-history/${before==null?"":"?before="+encodeURIComponent(before)}`,{signal}).then(unwrap),
@@ -220,6 +239,9 @@ export const api = {
     questionReadiness: (id) => request(`/quizzes/questions/${encodeURIComponent(id)}/readiness/`).then(unwrap),
     createQuestion: (payload) => request('/quizzes/questions/create/', { method: 'POST', body: j(payload) }).then(unwrap),
     removeQuestions: (ids) => request('/quizzes/questions/remove/', {method:'POST',body:j({question_ids:ids,confirm:true})}).then(unwrap),
+    exportQuestions: (question_ids) => request('/quizzes/questions/export/', { method: 'POST', body: j({question_ids,confirm:true}), timeoutMs:120000 }).then(unwrap),
+    itemQuality: (id) => request(`/quizzes/${encodeURIComponent(id)}/item-quality/`).then(unwrap),
+    questionStatistics: (id) => request(`/quizzes/${id}/question-statistics/`).then(unwrap),
     importQuestions: (payload) => request('/quizzes/questions/import/', { method: 'POST', body: j(payload), timeoutMs: 120000 }).then(unwrap),
     duplicateStaticQuestion: (id,text) => request(`/quizzes/questions/${encodeURIComponent(id)}/duplicate/`,{method:'POST',body:j({question_text:text})}).then(unwrap),
     cloneCodingQuestion: (id) => request(`/quizzes/questions/${encodeURIComponent(id)}/clone/`, {method:'POST'}).then(unwrap),
@@ -273,7 +295,7 @@ export const api = {
     createInstructor: (payload) => request('/admin/manage/instructors/', { method: 'POST', body: j(payload) }).then(unwrap),
     createOffering: (payload) => request('/admin/manage/offerings/', { method: 'POST', body: j(payload) }).then(unwrap),
     offeringInstructors: (offeringId) => request(`/admin/manage/offerings/${offeringId}/instructors/`).then(unwrap),
-    saveOfferingInstructors: (offeringId, instructorIds) => request(`/admin/manage/offerings/${offeringId}/instructors/`, { method: 'PUT', body: j({ instructor_ids: instructorIds }) }).then(unwrap),
+    saveOfferingInstructors: (offeringId, instructorIds, expectedIds=null) => request(`/admin/manage/offerings/${offeringId}/instructors/`, { method: 'PUT', body: j({ instructor_ids: instructorIds, ...(expectedIds===null?{}:{expected_instructor_ids:expectedIds}) }) }).then(unwrap),
     grading: (offeringId) => request(`/admin/manage/offerings/${offeringId}/grading-scheme/`).then(unwrap),
     saveGrading: (offeringId, payload) => request(`/admin/manage/offerings/${offeringId}/grading-scheme/`, { method: 'PUT', body: j(payload) }).then(unwrap),
   },

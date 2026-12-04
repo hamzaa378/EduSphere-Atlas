@@ -70,7 +70,7 @@ async function doRefreshAccessToken() {
     response = await fetch(`${API_BASE}/auth/refresh/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      cache: 'no-store',
+      cache: 'no-store', redirect: 'error',
       signal: controller.signal,
       body: JSON.stringify({ refresh }),
     })
@@ -161,7 +161,7 @@ async function performRequest(path, options = {}, retry = true) {
 
   let response, body
   try {
-    response = await fetch(url, { ...options, headers, cache: 'no-store', signal: controller.signal })
+    response = await fetch(url, { ...options, headers, cache: 'no-store', redirect: 'error', signal: controller.signal })
     body = await parseResponse(response)
     if (controller.signal.aborted) throw new Error('Request aborted')
   } catch (cause) {
@@ -239,7 +239,7 @@ export async function requestBlob(path, retry = true) {
   let response, blob
   try {
     response = await fetch(url, {
-      method: 'GET', cache: 'no-store', signal: controller.signal,
+      method: 'GET', cache: 'no-store', redirect: 'error', signal: controller.signal,
       headers: { Authorization: `Bearer ${access}` },
     })
     if (response.ok) blob = await response.blob()
@@ -271,7 +271,7 @@ export function revokeCurrentSessionOnExit() {
   // Keepalive allows the revocation request to finish during navigation.
   // The server may be unreachable; callers must clear local state regardless.
   void fetch(trustedApiUrl(API_BASE, '/auth/logout/'), {
-    method: 'POST', cache: 'no-store', keepalive: true,
+    method: 'POST', cache: 'no-store', redirect: 'error', keepalive: true,
     headers: { Authorization: `Bearer ${access}` },
   }).catch(() => {})
 }

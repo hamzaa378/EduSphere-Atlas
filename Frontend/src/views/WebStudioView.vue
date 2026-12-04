@@ -4,6 +4,7 @@ import { snapshotExamples, exampleVerdict, runExampleBatch } from '../utils/stud
 import {CONSOLE_PROJECT_FORMAT,MAX_PROJECT_IMPORT_BYTES,exportConsoleProject,importConsoleProject,modularStarter,firstExactDifference} from '../utils/consoleProject.js'
 import { getAuthEpoch } from '../services/http.js'
 import StudioProjectEditor from '../components/StudioProjectEditor.vue'
+import PracticeJobPanel from '../components/PracticeJobPanel.vue'
 import { useWorkspaceFullscreen } from '../utils/workspaceFullscreen.js'
 import {api} from '../services/api.js'
 import {auth} from '../stores/auth.js'
@@ -172,6 +173,10 @@ async function copyRunOutput(){
   }catch{draftMessage.value='Clipboard unavailable. You can select and copy output directly.'}
 }
 const singleFile=computed(()=>fileMode.value==='single')
+function capturePracticeJob(){
+ if(runtimeProfile.value!=='standard'||kind.value!=='console')throw new Error('Queue supports standard console runs only.')
+ return {language:language.value,code:singleFile.value?source.value:encodeProject(language.value,source.value,helperFiles.value),input:stdin.value}
+}
 watch([sourceByLanguage,helpersByLanguage,language,kind,fileMode,runtimeProfile,stdin],()=>{runGeneration++;result.value=null;problem.value='';trace.value=null;viewingHistoricalOutput.value=false},{deep:true,flush:'sync'})
 async function compileAndRun(debug=false,breakpoints={}){
  if(busy.value||libraryBusy.value||testBusy.value||kind.value!=='console'||getAuthEpoch()!==ownerEpoch)return
@@ -781,6 +786,7 @@ onUnmounted(()=>{webGeneration++;window.removeEventListener('message',onMessage)
             <button class="ide-btn" type="button" :disabled="busy||libraryBusy||testBusy" @click="checkInstalledLibraries">{{libraryBusy?'Checking…':'Check libraries in sandbox'}}</button>
           </div>
           <div class="ide-input-bar"><label for="studio-stdin">STDIN · CUSTOM INPUT</label><textarea id="studio-stdin" v-model="stdin" rows="3" maxlength="4096" placeholder="Optional input, one line per value..." spellcheck="false" /></div>
+          <PracticeJobPanel v-if="['STUDENT','INSTRUCTOR'].includes(auth.state.user?.role)" :key="getAuthEpoch()" :capture="capturePracticeJob" :can-submit="runtimeProfile==='standard'&&!busy&&!libraryBusy&&!testBusy&&!!source.trim()" />
           <details class="ide-local-tests" aria-label="Local sample test bench">
             <summary>Local test bench · compare your code output (not official grading)</summary>
             <p class="ide-output-info">Run up to three of your own examples, in order, using the same isolated compiler. These are not instructor hidden tests and do not submit an assessment.</p>

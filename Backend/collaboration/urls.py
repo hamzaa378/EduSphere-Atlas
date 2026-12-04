@@ -21,3 +21,11 @@ urlpatterns = [
     path('teams/<int:team_id>/revisions/<int:revision_id>/review/', views.TeamReviewView.as_view()),
     path('teams/<int:team_id>/archive/', views.TeamArchiveView.as_view()),
 ]
+
+from . import rc3e_views
+urlpatterns += [
+    path('offerings/<int:offering_id>/practice-reviews/',rc3e_views.PracticeReviewsView.as_view()),
+    path('offerings/<int:offering_id>/practice-reviews/<int:review_id>/',rc3e_views.PracticeReviewView.as_view()),
+    path('offerings/<int:offering_id>/topic-follows/',rc3e_views.TopicFollowsView.as_view()),
+    path('offerings/<int:offering_id>/topic-follows/<int:post_id>/',rc3e_views.TopicFollowView.as_view()),
+]

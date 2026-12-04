@@ -6,6 +6,7 @@ from django.urls import (
 
 
 urlpatterns = [
+    path("api/teaching/", include("teaching.urls")),
     path("api/academic-suite/", include("academic_suite.urls")),
     path("api/grade-appeals/", include("grade_appeals.urls")),
     path("api/learning/", include("learning.urls")),

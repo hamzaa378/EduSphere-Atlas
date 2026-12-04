@@ -128,3 +128,9 @@ class PrivateVerdictHistoryView(InsightView):
         response=Response(report(request.user,offering_id,request.query_params.get('before'),summary=summary=='1'))
         response['Cache-Control']='private, no-store'
         return response
+
+class StudentActionPlanView(InsightView):
+    permission_classes=[IsStudent]
+    def get(self,request):
+        from .rc3e_student_plan import report
+        return Response(report(request.user))

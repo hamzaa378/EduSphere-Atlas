@@ -13,7 +13,13 @@ def describe(config):
             # for the same input are a clear authoring warning.
             if all(t.get('comparison','exact')=='exact' and not t.get('accepted_outputs') for _,t in rows) and len({t['expected_output'].replace('\r\n','\n').rstrip('\n') for _,t in rows})>1:
                 conflicting.append(ids)
-    return {'mode':config.get('assessment_mode','console'), 'case_count':len(cases),
+    total_weight=sum(t['weight'] for t in cases)
+    public_weight=sum(t['weight'] for t in cases if not t.get('hidden',True))
+    largest_weight=max((t['weight'] for t in cases),default=0)
+    return {'public_weight':public_weight,'hidden_weight':total_weight-public_weight,
+            'largest_case_weight':largest_weight,'distinct_input_count':len(grouped),
+            'dominant_case':bool(total_weight and largest_weight*2>total_weight),
+            'mode':config.get('assessment_mode','console'), 'case_count':len(cases),
             'public_cases':sum(not t.get('hidden',True) for t in cases), 'hidden_cases':sum(t.get('hidden',True) for t in cases),
             'total_weight':sum(t['weight'] for t in cases),'repeated_case_groups':repeated,
             'conflicting_exact_case_groups':conflicting,

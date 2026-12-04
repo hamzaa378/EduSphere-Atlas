@@ -63,6 +63,7 @@ def import_blueprint(user,offering_id,payload):
         return {'dry_run':True,'module_count':len(prepared),'lesson_count':total,'note':'Creates new draft modules; course-specific links and grading data are excluded.'}
     with oracle_transaction():
         fetch_one(f'SELECT OFFERING_ID FROM {table("COURSE_OFFERING")} WHERE OFFERING_ID=? FOR UPDATE',(oid,))
+        _offering_access(user,oid,edit=True)
         ensure_empty()
         created=[]
         for index,(title,desc,outcome,pre,lessons) in enumerate(prepared):

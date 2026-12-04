@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import AppShell from '../../components/AppShell.vue'
 import SectionCard from '../../components/SectionCard.vue'
 import DataTable from '../../components/DataTable.vue'
@@ -7,6 +7,8 @@ import LoadingState from '../../components/LoadingState.vue'
 import StatusBadge from '../../components/StatusBadge.vue'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import { api } from '../../services/api.js'
+import { auth } from '../../stores/auth.js'
+import { getAuthEpoch } from '../../services/http.js'
 import { toast } from '../../stores/toast.js'
 import { displayLabel } from '../../utils/format.js'
 
@@ -117,19 +119,35 @@ async function createOffering(){
     offerings.value=rows(await api.academics.offerings(1,200))
   } catch(e){ toast.error(e.message) } finally { pending.offering=false }
 }
+const assignmentLoaded=ref(false)
+let assignmentGeneration=0
+function invalidateAssignment(){assignmentGeneration++;assignmentLoaded.value=false;assignmentForm.instructor_ids=[];selectedOfferingInstructors.value=[];pending.assignment=false;confirm.open=false}
+watch(()=>auth.state.user,invalidateAssignment,{flush:'sync'});onUnmounted(invalidateAssignment)
 async function loadOfferingAssignments(){
-  if(!assignmentForm.offering_id){ assignmentForm.instructor_ids=[]; return }
+  invalidateAssignment();const id=Number(assignmentForm.offering_id),g=assignmentGeneration,epoch=getAuthEpoch(),u=auth.state.user
+  if(!id||u?.role!=='ADMIN')return
+  const current=()=>g===assignmentGeneration&&id===Number(assignmentForm.offering_id)&&epoch===getAuthEpoch()&&u===auth.state.user
+  pending.assignment=true
   try {
-    const assigned=await api.adminManagement.offeringInstructors(Number(assignmentForm.offering_id))
+    const assigned=await api.adminManagement.offeringInstructors(id)
+    if(!current())return
     assignmentForm.instructor_ids=(assigned||[]).map(i=>Number(i.instructor_id))
-    selectedOfferingInstructors.value=assigned||[]
-  } catch(e){toast.error(e.message)}
+    selectedOfferingInstructors.value=assigned||[];assignmentLoaded.value=true
+  } catch(e){if(current())toast.error(e.message)}finally{if(current())pending.assignment=false}
 }
-function askSaveAssignments(){ confirm.open=true; confirm.title='Save instructor assignments?'; confirm.message='This replaces the instructor list for the selected class.'; confirm.action=saveAssignments }
-async function saveAssignments(){
-  confirm.open=false; pending.assignment=true
-  try { selectedOfferingInstructors.value=await api.adminManagement.saveOfferingInstructors(Number(assignmentForm.offering_id),assignmentForm.instructor_ids.map(Number)); toast.success('Instructor assignments updated.') }
-  catch(e){toast.error(e.message)} finally{pending.assignment=false}
+function askSaveAssignments(){
+  if(!assignmentLoaded.value||pending.assignment)return
+  const id=Number(assignmentForm.offering_id),g=assignmentGeneration,epoch=getAuthEpoch(),u=auth.state.user
+  const next=assignmentForm.instructor_ids.map(Number),expected=selectedOfferingInstructors.value.map(i=>Number(i.instructor_id))
+  confirm.open=true;confirm.title='Save instructor assignments?';confirm.message='Replace the reviewed instructor list for this class. The server checks that it has not changed.'
+  confirm.action=()=>saveAssignments(id,g,epoch,u,next,expected)
+}
+async function saveAssignments(id,g,epoch,u,next,expected){
+  confirm.open=false;const current=()=>g===assignmentGeneration&&id===Number(assignmentForm.offering_id)&&epoch===getAuthEpoch()&&u===auth.state.user
+  if(!current()||!assignmentLoaded.value||JSON.stringify(next)!==JSON.stringify(assignmentForm.instructor_ids.map(Number)))return
+  pending.assignment=true;assignmentLoaded.value=false
+  try {const data=await api.adminManagement.saveOfferingInstructors(id,next,expected);if(current()){selectedOfferingInstructors.value=data;assignmentForm.instructor_ids=data.map(i=>Number(i.instructor_id));assignmentLoaded.value=true;toast.success('Instructor assignments updated.')}}
+  catch(e){if(current())toast.error(e.message+' Reload the class before retrying.')}finally{if(current())pending.assignment=false}
 }
 
 function newComponent(){ return { component_id:null, component_name:'', component_type:'ASSIGNMENT', weight_percentage:0, max_marks:100, configured:'N' } }
@@ -214,9 +232,9 @@ onMounted(loadAll)
         </form>
       </SectionCard>
 
-      <SectionCard title="Assign instructors to an existing class">
+      <SectionCard title="Assign instructors to an existing class"><p><RouterLink to="/university-center?task=roster">Bulk roster import</RouterLink> · <RouterLink to="/university-center?task=rollover">Semester rollover</RouterLink></p>
         <div class="field"><label>Class</label><select v-model="assignmentForm.offering_id" class="select" @change="loadOfferingAssignments"><option value="">Select class</option><option v-for="o in offerings" :key="o.offering_id" :value="o.offering_id">{{o.course_code}} · {{o.course_name}} · Section {{o.section_code}} · {{displayLabel(o.offering_status)}}</option></select></div>
-        <div v-if="assignmentForm.offering_id" class="stack" style="margin-top:14px"><div class="check-grid"><label v-for="i in activeInstructors" :key="i.instructor_id" class="check-card"><input v-model="assignmentForm.instructor_ids" type="checkbox" :value="i.instructor_id" /><span><strong>{{i.instructor_name}}</strong><small>{{i.department_name}} · {{i.designation||'Instructor'}}</small></span></label></div><button class="btn btn-primary" :disabled="pending.assignment" @click="askSaveAssignments">{{pending.assignment?'Saving…':'Save instructor assignments'}}</button></div>
+        <button v-if="assignmentForm.offering_id" class="btn btn-soft" :disabled="pending.assignment" @click="loadOfferingAssignments">Reload instructor list</button><div v-if="assignmentForm.offering_id" class="stack" style="margin-top:14px"><div class="check-grid"><label v-for="i in activeInstructors" :key="i.instructor_id" class="check-card"><input v-model="assignmentForm.instructor_ids" :disabled="pending.assignment||!assignmentLoaded" type="checkbox" :value="i.instructor_id" /><span><strong>{{i.instructor_name}}</strong><small>{{i.department_name}} · {{i.designation||'Instructor'}}</small></span></label></div><button class="btn btn-primary" :disabled="pending.assignment||!assignmentLoaded" @click="askSaveAssignments">{{pending.assignment?'Saving…':'Save instructor assignments'}}</button></div>
       </SectionCard>
     </template>
 

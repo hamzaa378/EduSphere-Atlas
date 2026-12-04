@@ -9,7 +9,7 @@ import { getAuthEpoch } from '../../services/http.js'
 import { exploreModules, nextLesson, moduleProgress, moduleState, learningSyllabusCsv } from '../../utils/learningExplorer.js'
 import LessonComposer from '../LessonComposer.vue'
 import LessonDocument from '../LessonDocument.vue'
-import {exportLearningBlueprint,readLearningBlueprint} from '../../utils/phase25Blueprints.js'
+import {readLearningBlueprint} from '../../utils/phase25Blueprints.js'
 
 const props = defineProps({ offeringId: {type:Number,required:true}, isStudent:Boolean, isInstructor:Boolean })
 const data=ref({modules:[],total_lessons:0,completed_lessons:0,completion_percent:0})
@@ -19,39 +19,44 @@ const selected=ref(null),lessonTitle=ref(''),lessonBody=ref(''),lessonResource=r
 const bulkTarget=ref(null),bulkTitles=ref(''),bulkPreview=ref(null)
 const scheduleDraft=ref({}),copySource=ref(''),copyPreview=ref(null),sourceClasses=ref([]),copyBusy=ref(false)
 const blueprintDraft=ref(null),blueprintPreview=ref(null),blueprintBusy=ref(false),blueprintMessage=ref('')
-function downloadBlueprint(){
- try{
+const learnerPreview=ref(null),showSyllabus=ref(false)
+async function showLearnerPreview(){const c=scope();try{const value=await api.learning.learnerPreview(c.offering);if(sameScope(c))learnerPreview.value=value}catch(e){if(sameScope(c))error.value=e.message}}
+async function downloadBlueprint(){
+ const c=scope();try{
   if(data.value.modules_truncated||data.value.lessons_truncated)throw Error('Incomplete learning path cannot be exported as a complete blueprint.')
-  const content=JSON.stringify(exportLearningBlueprint(visible.value),null,2)
+  const template=await api.learning.exportTemplate(c.offering);if(!sameScope(c))return
+  const content=JSON.stringify(template,null,2)
   const url=URL.createObjectURL(new Blob([content],{type:'application/json'}))
-  const a=document.createElement('a');a.href=url;a.download=`edusphere-learning-blueprint-${props.offeringId}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)
- }catch(e){error.value=e.message}
+  const a=document.createElement('a');a.href=url;a.download=`edusphere-learning-blueprint-${c.offering}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)
+ }catch(e){if(sameScope(c))error.value=e.message}
 }
+let blueprintGeneration=0
 async function chooseBlueprint(event){
+ const c=scope(),g=++blueprintGeneration
  blueprintDraft.value=null;blueprintPreview.value=null;blueprintMessage.value=''
  const file=event.target?.files?.[0];if(!file)return
- try{if(file.size>220000)throw Error('Blueprint exceeds 220 KB.');blueprintDraft.value=readLearningBlueprint(file.name,await file.text());blueprintMessage.value='File parsed locally. Run server preview before importing.'}
- catch(e){blueprintMessage.value=e.message}
+ try{if(file.size>220000)throw Error('Blueprint exceeds 220 KB.');const draft=readLearningBlueprint(file.name,await file.text());if(!sameScope(c)||g!==blueprintGeneration)return;blueprintDraft.value=draft;blueprintMessage.value='File parsed locally. Run server preview before importing.'}
+ catch(e){if(sameScope(c)&&g===blueprintGeneration)blueprintMessage.value=e.message}
 }
 async function previewBlueprint(){
- if(!blueprintDraft.value)return;blueprintBusy.value=true;blueprintPreview.value=null
- try{blueprintPreview.value=await api.learning.importLearningBlueprint(props.offeringId,blueprintDraft.value,true);blueprintMessage.value='Server preview passed. Nothing has been imported.'}
- catch(e){blueprintMessage.value=e.message}finally{blueprintBusy.value=false}
+ if(!blueprintDraft.value||blueprintBusy.value)return;const c=scope(),draft=blueprintDraft.value,g=blueprintGeneration;blueprintBusy.value=true;blueprintPreview.value=null
+ try{const result=await api.learning.importLearningBlueprint(c.offering,draft,true);if(sameScope(c)&&g===blueprintGeneration){blueprintPreview.value=result;blueprintMessage.value='Server preview passed. Nothing has been imported.'}}
+ catch(e){if(sameScope(c)&&g===blueprintGeneration)blueprintMessage.value=e.message}finally{if(sameScope(c))blueprintBusy.value=false}
 }
 async function commitBlueprint(){
- if(!blueprintDraft.value||!blueprintPreview.value||visible.value.length)return
+ if(!blueprintDraft.value||!blueprintPreview.value||visible.value.length||blueprintBusy.value)return
  if(!confirm(`Import ${blueprintPreview.value.module_count} draft modules and ${blueprintPreview.value.lesson_count} lessons? Only learning content will be created.`))return
- blueprintBusy.value=true
- try{await api.learning.importLearningBlueprint(props.offeringId,blueprintDraft.value,false);blueprintDraft.value=null;blueprintPreview.value=null;blueprintMessage.value='Draft learning blueprint imported.';await load()}
- catch(e){blueprintPreview.value=null;blueprintMessage.value=e.message}finally{blueprintBusy.value=false}
+ const c=scope(),draft=blueprintDraft.value,g=blueprintGeneration;blueprintBusy.value=true
+ try{await api.learning.importLearningBlueprint(c.offering,draft,false);if(!sameScope(c)||g!==blueprintGeneration)return;blueprintDraft.value=null;blueprintPreview.value=null;blueprintMessage.value='Draft learning blueprint imported.';await load()}
+ catch(e){if(sameScope(c)&&g===blueprintGeneration){blueprintPreview.value=null;blueprintMessage.value=e.message}}finally{if(sameScope(c))blueprintBusy.value=false}
 }
 const editLessonId=ref(null), editLessonTitle=ref(''),editLessonBody=ref(''),editLessonResource=ref('')
 function beginLessonEdit(lesson){editLessonId.value=lesson.lesson_id;editLessonTitle.value=lesson.title;editLessonBody.value=lesson.body||'';editLessonResource.value=lesson.resource_path||''}
 function cancelLessonEdit(){editLessonId.value=null;editLessonTitle.value='';editLessonBody.value='';editLessonResource.value=''}
 function draftSchedule(module){return scheduleDraft.value[module.module_id]??String(module.publish_at||'').slice(0,16)}
 async function saveSchedule(module){await mutate(()=>api.learning.updateModule(module.module_id,{publish_at:draftSchedule(module)||null}),'Module visibility date saved.')}
-async function previewCopy(){copyPreview.value=null;error.value='';if(!copySource.value)return;copyBusy.value=true;try{copyPreview.value=await api.learning.copyLearningPath(props.offeringId,Number(copySource.value),true)}catch(e){error.value=e.message}finally{copyBusy.value=false}}
-async function commitCopy(){if(!copyPreview.value||!copySource.value||copyBusy.value)return;if(!confirm(`Copy ${copyPreview.value.module_count} modules and ${copyPreview.value.lesson_count} lessons as drafts? This cannot be undone automatically.`))return;copyBusy.value=true;try{await api.learning.copyLearningPath(props.offeringId,Number(copySource.value),false);toast.success('Course learning path copied as drafts. No official assessment or grade data copied.');copyPreview.value=null;await load()}catch(e){error.value=e.message}finally{copyBusy.value=false}}
+async function previewCopy(){copyPreview.value=null;error.value='';if(!copySource.value||copyBusy.value)return;const c=scope(),source=Number(copySource.value);copyBusy.value=true;try{const result=await api.learning.copyLearningPath(c.offering,source,true);if(sameScope(c)&&source===Number(copySource.value))copyPreview.value={...result,source}}catch(e){if(sameScope(c))error.value=e.message}finally{if(sameScope(c))copyBusy.value=false}}
+async function commitCopy(){if(!copyPreview.value||!copySource.value||copyBusy.value||copyPreview.value.source!==Number(copySource.value))return;if(!confirm(`Copy ${copyPreview.value.module_count} modules and ${copyPreview.value.lesson_count} lessons as drafts? This cannot be undone automatically.`))return;const c=scope(),source=Number(copySource.value);copyBusy.value=true;try{await api.learning.copyLearningPath(c.offering,source,false);if(!sameScope(c))return;toast.success('Course learning path copied as drafts. No official assessment or grade data copied.');copyPreview.value=null;await load()}catch(e){if(sameScope(c))error.value=e.message}finally{if(sameScope(c))copyBusy.value=false}}
 const searchModules=ref(''),moduleFilter=ref('all')
 const copyTargets=ref({})
 const goalMinutes=ref(120),savingGoal=ref(false),goalReady=ref(false),pathReady=ref(false),report=ref(null),reportError=ref('')
@@ -62,6 +67,7 @@ const recommendedLesson=computed(()=>props.isStudent?nextLesson(visible.value):n
 const moduleChoices=computed(()=>instructor.value ? [{value:'all',label:'All modules'},{value:'draft',label:'Drafts'},{value:'published',label:'Published'}] : [{value:'all',label:'All modules'},{value:'not-started',label:'Not started'},{value:'in-progress',label:'In progress'},{value:'completed',label:'Completed'},{value:'locked',label:'Locked'}])
 function modulePercent(module){ return moduleProgress(module).percent }
 function stateLabel(module){ return moduleState(module,instructor.value).replaceAll('-', ' ') }
+function printSyllabus(){window.print()}
 function exportSyllabus(){
   const csv=learningSyllabusCsv(visible.value,{instructor:instructor.value})
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}))
@@ -110,13 +116,14 @@ async function validateBulk(mid){
   error.value='';bulkPreview.value=null
   const lessons=bulkItems()
   if(!lessons.length||lessons.length>30){error.value='Enter 1–30 lesson titles, one per line.';return}
-  try{bulkPreview.value=await api.learning.bulkLessons(mid,lessons,true)}
-  catch(e){error.value=e.message||'Lesson import preview failed.'}
+  const c=scope();const snapshot=JSON.stringify(lessons)
+  try{const result=await api.learning.bulkLessons(mid,lessons,true);if(sameScope(c)&&bulkTarget.value===mid&&JSON.stringify(bulkItems())===snapshot)bulkPreview.value={...result,snapshot}}
+  catch(e){if(sameScope(c))error.value=e.message||'Lesson import preview failed.'}
 }
 async function commitBulk(mid){
   if(!bulkPreview.value)return
   const lessons=bulkItems()
-  if(lessons.length!==bulkPreview.value.valid_count){error.value='Lesson list changed. Preview it again.';bulkPreview.value=null;return}
+  if(JSON.stringify(lessons)!==bulkPreview.value.snapshot||lessons.length!==bulkPreview.value.valid_count){error.value='Lesson list changed. Preview it again.';bulkPreview.value=null;return}
   if(!confirm(`Create ${lessons.length} unpublished lessons in this module?`))return
   const saved=await mutate(()=>api.learning.bulkLessons(mid,lessons,false),'Lessons created in draft module.')
   if(saved){bulkTitles.value='';bulkPreview.value=null;bulkTarget.value=null}
@@ -165,8 +172,9 @@ async function saveGoal(){
   finally{if(sameScope(c))savingGoal.value=false}
 }
 function pathLink(path){return courseResourceLink(path,props.offeringId)}
-onMounted(()=>{load();if(instructor.value)api.academics.instructorOfferings().then(items=>{sourceClasses.value=(Array.isArray(items)?items:(items?.results||[])).filter(x=>Number(x.offering_id)!==Number(props.offeringId))}).catch(()=>{})})
-watch(()=>[props.offeringId,auth.state.user],()=>{loadGeneration++;data.value={modules:[],total_lessons:0,completed_lessons:0,completion_percent:0};report.value=null;goalMinutes.value=120;goalReady.value=false;pathReady.value=false;savingGoal.value=false;busy.value=false;cancelLessonEdit();if(auth.state.user)load()},{flush:'sync'})
+async function loadSources(){const c=scope();if(!instructor.value)return;try{const items=await api.academics.instructorOfferings();if(sameScope(c))sourceClasses.value=(Array.isArray(items)?items:(items?.results||[])).filter(x=>Number(x.offering_id)!==Number(c.offering))}catch{}}
+onMounted(()=>{load();loadSources()})
+watch(()=>[props.offeringId,auth.state.user],()=>{loadGeneration++;data.value={modules:[],total_lessons:0,completed_lessons:0,completion_percent:0};report.value=null;goalMinutes.value=120;goalReady.value=false;pathReady.value=false;savingGoal.value=false;busy.value=false;copyBusy.value=false;copySource.value='';copyPreview.value=null;sourceClasses.value=[];blueprintGeneration++;blueprintDraft.value=null;blueprintPreview.value=null;blueprintBusy.value=false;blueprintMessage.value='';learnerPreview.value=null;showSyllabus.value=false;bulkPreview.value=null;bulkTarget.value=null;bulkTitles.value='';selected.value=null;lessonTitle.value='';lessonBody.value='';lessonResource.value='';title.value='';description.value='';outcome.value='';prereq.value='';publishAt.value='';scheduleDraft.value={};copyTargets.value={};cancelLessonEdit();if(auth.state.user){load();loadSources()}},{flush:'sync'})
 onBeforeUnmount(()=>{disposed=true;loadGeneration++})
 </script>
 <template>
@@ -217,6 +225,7 @@ onBeforeUnmount(()=>{disposed=true;loadGeneration++})
       <p v-if="visible.length" class="help">This class already has modules. Copying an entire learning path into it is disabled to avoid duplicates.</p>
       <p v-if="copyPreview" class="notice notice-info" role="status">Preview: {{copyPreview.module_count}} modules and {{copyPreview.lesson_count}} lessons. No records have been created.</p>
     </section>
+    <section v-if="instructor" class="section-card" aria-label="Student visibility simulation"><h3>New learner preview</h3><p class="help">Read-only simulation of currently released modules with no recorded completion. Does not impersonate a student.</p><button class="btn btn-secondary" type="button" @click="showLearnerPreview">Preview student access</button><div v-if="learnerPreview" role="status"><p>{{learnerPreview.simulation}}</p><article v-for="(m,i) in learnerPreview.modules" :key="i"><strong>{{m.title}}</strong> · {{m.locked?'Locked':`${m.lesson_count} available lessons`}}<ul v-if="!m.locked"><li v-for="(t,j) in m.lesson_titles" :key="j">{{t}}</li></ul></article></div></section>
     <section v-if="instructor" class="section-card" aria-label="Portable learning blueprints">
       <h3>Portable course content blueprint</h3>
       <p class="help">Export structured modules, prerequisites and lesson bodies. No student records, grades, question answers, deadlines, or source-class resource links are included. Imports create drafts in an empty class only.</p>
@@ -226,7 +235,8 @@ onBeforeUnmount(()=>{disposed=true;loadGeneration++})
       <p v-if="blueprintPreview" class="help">{{blueprintPreview.module_count}} modules · {{blueprintPreview.lesson_count}} lessons · destination empty</p>
     </section>
     <section v-if="visible.length" class="section-card" aria-label="Explore learning modules">
-      <div class="phase18-flex"><div><h3>Explore course lessons</h3><p class="help">Search visible modules and lessons, filter by progress, or export your syllabus.</p></div><button class="btn btn-secondary btn-sm" type="button" @click="exportSyllabus">Export syllabus CSV</button></div>
+      <div class="phase18-flex"><div><h3>Explore course lessons</h3><p class="help">Search visible modules and lessons, filter by progress, or export your syllabus.</p></div><button class="btn btn-secondary btn-sm" type="button" @click="exportSyllabus">Export syllabus CSV</button><button class="btn btn-secondary btn-sm" type="button" @click="showSyllabus=!showSyllabus">{{showSyllabus?'Hide syllabus':'View printable syllabus'}}</button></div>
+      <div v-if="showSyllabus" class="rc3a-syllabus"><h3>Course syllabus</h3><p class="help">{{instructor?'Teaching plan includes drafts.':'Currently released modules only.'}}</p><article v-for="m in visible" :key="m.module_id"><h4>{{m.title}} · {{stateLabel(m)}}</h4><p v-if="m.outcome_label">Outcome: {{m.outcome_label}}</p><ol v-if="instructor||!m.locked"><li v-for="l in m.lessons" :key="l.lesson_id">{{l.title}}</li></ol></article><button class="btn btn-secondary" type="button" @click="printSyllabus">Print page</button></div>
       <div class="form-grid form-grid-3">
         <div class="field" style="grid-column:span 2"><label for="path-search">Search modules, outcomes, and lesson text</label><input id="path-search" v-model="searchModules" class="input" type="search" maxlength="160" placeholder="Search visible course content" /></div>
         <div class="field"><label for="path-filter">Module state</label><select id="path-filter" v-model="moduleFilter" class="select"><option v-for="item in moduleChoices" :key="item.value" :value="item.value">{{item.label}}</option></select></div>

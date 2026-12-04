@@ -3,12 +3,17 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {drawerTabTarget,visibleDrawerControls} from '../utils/preview5dNavigation.js'
 import { useRoute } from 'vue-router'
 import { auth } from '../stores/auth.js'
+import {teaching} from '../services/teaching.js'
+import {getAuthEpoch} from '../services/http.js'
 import StudioCommandPalette from './StudioCommandPalette.vue'
 import { loadWorkspace } from '../utils/learningWorkspace.js'
 import {loadPreferences,savePreferences,applyPreferences} from '../utils/phase24Preferences.js'
 import {loadNavigationProfile,saveNavigationProfile,visibleNavigation} from '../utils/navigationProfile.js'
 
 const route = useRoute()
+const institutionName=ref('');let brandGeneration=0
+async function loadBrand(){const g=++brandGeneration,u=auth.state.user,e=getAuthEpoch();institutionName.value='';if(!u)return;try{const data=await teaching.capabilities();if(g===brandGeneration&&u===auth.state.user&&e===getAuthEpoch()&&typeof data.institution_name==='string'&&data.institution_name.length<=80)institutionName.value=data.institution_name}catch{/* Default branding is always available. */}}
+watch(()=>auth.state.user,loadBrand,{flush:'sync'});onMounted(loadBrand);onUnmounted(()=>{brandGeneration++;institutionName.value=''})
 const mobileOpen = ref(false)
 const mobileViewport=ref(false), sidebar=ref(null), menuButton=ref(null), drawerClose=ref(null)
 let viewportQuery, drawerGeneration=0
@@ -121,7 +126,7 @@ onUnmounted(() => {
     <button v-if="mobileOpen" type="button" class="mobile-backdrop" aria-label="Close navigation" tabindex="-1" @click="mobileOpen=false"></button>
     <aside id="atlas-main-navigation" ref="sidebar" class="sidebar studio-sidebar" :class="{'sidebar-open':mobileOpen}" :inert="commandOpen||(mobileViewport&&!mobileOpen)" :role="mobileOpen?'dialog':undefined" :aria-modal="mobileOpen?'true':undefined" aria-label="Workspace navigation" @keydown="drawerKeys">
       <button v-if="mobileOpen" ref="drawerClose" type="button" class="atlas-drawer-close" @click="mobileOpen=false">Close navigation ×</button>
-      <RouterLink class="brand studio-brand" :to="home" @click="mobileOpen=false"><span class="brand-mark">e<span class="studio-mark-dot">.</span></span><span><strong>edusphere</strong><small>YOUR LEARNING OS</small></span></RouterLink>
+      <RouterLink class="brand studio-brand" :to="home" @click="mobileOpen=false"><span class="brand-mark">e<span class="studio-mark-dot">.</span></span><span><strong>{{institutionName||'edusphere'}}</strong><small>{{institutionName?'EDUSPHERE ATLAS':'YOUR LEARNING OS'}}</small></span></RouterLink>
       <div class="role-chip"><span class="studio-live-dot"></span>{{roleLabel}} workspace</div>
       <div class="studio-navigation"><div class="phase49-nav-search"><button type="button" class="atlas-nav-mode" :aria-pressed="navigationProfile==='all'" @click="changeNavigation">{{navigationProfile==='all'?'All tools shown':'Core navigation'}} · {{navigationProfile==='all'?'Show fewer':'Show all'}}</button><small>Search and Ctrl+K always include all authorized pages.</small></div><label class="phase49-nav-search"><span>Find a page</span><input v-model="navFilter" type="search" placeholder="Filter navigation…" aria-label="Filter navigation pages"></label><p v-if="!sections.length" class="phase49-nav-search">No matching pages.</p>
         <div v-for="group in sections" :key="group.name" class="studio-nav-group">

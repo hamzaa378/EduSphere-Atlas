@@ -98,9 +98,25 @@ onMounted(async () => {
         </tbody></table>
       </div>
     </SectionCard>
-    <SectionCard v-if="auth.state.user?.role==='ADMIN'" title="Security diagnostics" subtitle="Current backend process only; counts are not verified incidents.">
+    <SectionCard v-if="auth.state.user?.role==='ADMIN'" title="Security diagnostics" subtitle="Process metrics and optional single-host review signals; not verified incidents.">
       <button type="button" class="btn btn-soft" @click="loadSecuritySummary" :disabled="securityBusy">Load security counters and readiness</button>
       <p v-if="securitySummary" class="help">Durable history: {{securitySummary.durable_status||'not configured'}}</p><dl v-if="securitySummary"><template v-for="(count,event) in securitySummary.counts" :key="event"><dt>{{event.replaceAll('_',' ')}}</dt><dd>{{count}}</dd></template></dl>
+      <details v-if="securitySummary?.operational_metrics"><summary>Operational request metrics</summary>
+        <p class="help">{{securitySummary.operational_metrics.note}} Current process only; resets on restart.</p>
+        <dl><dt>Completed requests</dt><dd>{{securitySummary.operational_metrics.requests_completed}}</dd><dt>In flight</dt><dd>{{securitySummary.operational_metrics.in_flight}}</dd><dt>Peak in flight</dt><dd>{{securitySummary.operational_metrics.peak_in_flight}}</dd></dl>
+        <div class="table-scroll" tabindex="0" aria-label="Response totals"><table><thead><tr><th>Method</th><th>Status family</th><th>Count</th></tr></thead><tbody><tr v-for="row in securitySummary.operational_metrics.responses" :key="row.method+row.status_family"><td>{{row.method}}</td><td>{{row.status_family}}</td><td>{{row.count}}</td></tr></tbody></table></div>
+        <dl><template v-for="(count,bucket) in securitySummary.operational_metrics.latency_ms" :key="bucket"><dt>{{bucket==='overflow'?'Over 5000 ms':bucket+' ms bucket'}}</dt><dd>{{count}}</dd></template></dl>
+        <dl v-if="securitySummary.oracle_connection_counters"><template v-for="(count,key) in securitySummary.oracle_connection_counters" :key="key"><dt>Oracle {{key}}</dt><dd>{{count}}</dd></template></dl>
+      </details>
+      <details v-if="securitySummary?.security_review"><summary>Security review queue</summary>
+        <p class="help">Status: {{securitySummary.security_review.status}}. Operator refresh and review required. Aggregate signals only.</p>
+        <template v-if="securitySummary.security_review.status==='available'">
+          <dl><template v-for="(count,state) in securitySummary.security_review.counts" :key="state"><dt>{{state}}</dt><dd>{{count}}</dd></template></dl>
+          <p v-if="securitySummary.security_review.capacity_reached" class="notice">Review queue at capacity; operator action required.</p>
+          <p v-if="securitySummary.security_review.truncated" class="help">Latest 100 review signals shown.</p>
+          <div class="table-scroll" tabindex="0" aria-label="Aggregate security review signals"><table><thead><tr><th>Hour (UTC)</th><th>Signal</th><th>Peak count</th><th>State</th></tr></thead><tbody><tr v-for="item in securitySummary.security_review.items" :key="item.id"><td>{{new Date(item.hour_utc_epoch*3600000).toISOString()}}</td><td>{{item.event.replaceAll('_',' ')}}</td><td>{{item.peak_count}}</td><td>{{item.state}}</td></tr></tbody></table></div>
+        </template>
+      </details>
       <details v-if="securitySummary?.readiness"><summary>Security configuration readiness</summary><p class="help">{{securitySummary.readiness.note}}</p><ul><li v-for="check in securitySummary.readiness.checks" :key="check.key"><strong>{{check.key.replaceAll('_',' ')}}: {{check.state}}</strong> — {{check.note}}</li></ul><p>Maximum session age: {{securitySummary.readiness.session_days.staff_and_student}} days (students/instructors), {{securitySummary.readiness.session_days.administrator}} days (administrators).</p></details>
       <details v-if="hourlyRows.length"><summary>Hourly investigation timeline (UTC, aggregate only)</summary><div class="table-scroll" tabindex="0" aria-label="Hourly security event totals"><table><thead><tr><th>Hour</th><th>Event</th><th>Count</th></tr></thead><tbody><tr v-for="row in visibleHourly" :key="row.hour+row.event"><td>{{row.hour}}</td><td>{{row.event}}</td><td>{{row.count}}</td></tr></tbody></table></div><button type="button" class="btn btn-soft" :disabled="hourPage===0" @click="hourPage--">Newer</button> <button type="button" class="btn btn-soft" :disabled="(hourPage+1)*25>=hourlyRows.length" @click="hourPage++">Older</button></details>
       <details v-if="securitySummary?.daily_history?.length"><summary>Daily operational counts (UTC)</summary><div class="table-scroll" tabindex="0"><table><thead><tr><th>Day</th><th>Event</th><th>Count</th></tr></thead><tbody><tr v-for="row in securitySummary.daily_history" :key="row.date+row.event"><td>{{row.date}}</td><td>{{row.event}}</td><td>{{row.count}}</td></tr></tbody></table></div></details>

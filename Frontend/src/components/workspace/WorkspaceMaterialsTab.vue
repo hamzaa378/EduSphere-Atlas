@@ -1,6 +1,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { filterMaterials } from '../../utils/lmsActivityFilters.js'
+import VersionedResourceLibrary from './VersionedResourceLibrary.vue'
 import SectionCard from '../SectionCard.vue'
 import DataTable from '../DataTable.vue'
 import FileUrlField from '../FileUrlField.vue'
@@ -18,6 +19,7 @@ const form=reactive({material_title:'',material_type:'PDF',material_url:''})
 async function create(){if(form.material_url && !safeExternalUrl(form.material_url)){toast.error('Use a valid http:// or https:// resource URL.');return}pending.value=true;try{await api.materials.create({offering_id:props.offeringId,...form});toast.success('Material created.');Object.assign(form,{material_title:'',material_type:'PDF',material_url:''});emit('refresh')}catch(e){toast.error(e.message)}finally{pending.value=false}}
 </script>
 <template>
+  <VersionedResourceLibrary :offering-id="offeringId" :can-create="canCreate" />
   <div v-if="!canCreate && blockedMessage" class="notice notice-info">{{ blockedMessage }}</div>
   <SectionCard v-if="canCreate" title="Add course material">
     <form class="form-grid form-grid-3" @submit.prevent="create">

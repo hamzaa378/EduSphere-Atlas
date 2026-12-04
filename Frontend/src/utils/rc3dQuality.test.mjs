@@ -1,0 +1,7 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+const source=p=>readFileSync(new URL(p,import.meta.url),'utf8')
+test('published quality checks saved revisions and auth context',()=>{const s=source('../components/university/PublishedQuality.vue');assert.match(s,/plan_revision!==props.revision/);assert.match(s,/program_revision!==props.programRevision/);assert.match(s,/epoch===getAuthEpoch\(\)/);assert.match(s,/auth.state.user/);assert.match(s,/Export aggregate JSON evidence/);assert.match(source('../components/university/OutcomeEditor.vue'),/data.plan&&!data.stale/)} )
+test('grade comparison is bounded and read-only with stale response guard',()=>{const s=source('../components/GradeComparison.vue');assert.match(s,/maxlength="32768"/);assert.match(s,/No official grades are imported or changed/);assert.match(s,/epoch===getAuthEpoch\(\)/);assert.match(s,/auth.state.user/);assert.match(source('../services/api.js'),/grade-comparison\/`,\{method:'POST',body:j\(\{csv\}\)/)})
+test('fixed form item quality uses staff question-bank interface',()=>{const s=source('../views/instructor/QuestionBankView.vue');assert.match(s,/Fixed-form item reliability/);assert.match(s,/api.quizzes.itemQuality\(id\)/);assert.match(s,/item_rest_correlation/);assert.match(s,/assessmentGeneration/);assert.match(source('../services/api.js'),/item-quality\//)})

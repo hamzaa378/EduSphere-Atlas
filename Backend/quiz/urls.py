@@ -41,7 +41,16 @@ from .views import (
     StudioScratchRunView,
 )
 
+from .rc3b_views import QuestionExchangeView, QuizQuestionStatisticsView, QuizItemQualityView
+
+from .rc3c_views import LabQueueView, LabJobView
+
 urlpatterns = [
+    path("studio/jobs/", LabQueueView.as_view(), name="studio-lab-queue"),
+    path("studio/jobs/<uuid:job_id>/", LabJobView.as_view(), name="studio-lab-job"),
+    path("questions/export/", QuestionExchangeView.as_view(), name="question-exchange-export"),
+    path("<int:quiz_id>/question-statistics/", QuizQuestionStatisticsView.as_view(), name="quiz-question-statistics"),
+    path("<int:quiz_id>/item-quality/", QuizItemQualityView.as_view(), name="quiz-item-quality"),
     path("questions/<int:question_id>/duplicate/", StaticQuestionDuplicateView.as_view(), name="question-duplicate-static"),
     path("<int:quiz_id>/authoring-layout/", QuizAuthoringLayoutView.as_view(), name="quiz-authoring-layout"),
     path("<int:quiz_id>/assessment-readiness/",QuizAssessmentReadinessView.as_view(),name="quiz-assessment-readiness"),

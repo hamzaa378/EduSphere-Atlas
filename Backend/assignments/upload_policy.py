@@ -4,6 +4,7 @@ Not malware scanning. Source code and documents remain untrusted attachments.
 import io
 import stat
 import zipfile
+import zlib
 from pathlib import PurePosixPath
 from core.exceptions import ValidationError
 from core.security_events import security_event
@@ -34,11 +35,13 @@ def inspect_upload(suffix,body):
                         raise ValueError()
                     seen.add(norm);total+=entry.file_size
                     if total>MAX_EXPANDED or entry.file_size>max(1024*1024,200*entry.compress_size):raise ValueError()
+                # Verify bounded member data and CRC, not only directory metadata.
+                if archive.testzip() is not None:raise ValueError()
                 if suffix=='.docx' and not {'[content_types].xml','word/document.xml'}<=seen:raise ValueError()
                 if suffix=='.odt' and not {'mimetype','content.xml'}<=seen:raise ValueError()
         else:
             text=body.decode('utf-8-sig',errors='strict')
             if '\x00' in text or any(ord(c)<32 and c not in '\n\r\t\f' for c in text):raise ValueError()
-    except (ValueError,UnicodeError,zipfile.BadZipFile,NotImplementedError,RuntimeError,OverflowError):
+    except (ValueError,UnicodeError,zipfile.BadZipFile,zlib.error,EOFError,NotImplementedError,RuntimeError,OverflowError):
         security_event('upload_rejected')
         raise ValidationError('File content does not match the supported format or archive safety limits.') from None

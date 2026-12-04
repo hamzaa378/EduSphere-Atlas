@@ -175,7 +175,7 @@ class AdditionalBoundaryTests(unittest.TestCase):
     def test_student_blob_query_scoped(self):
         from assignments import repository as r
         with patch.object(r,'fetch_one') as fetch:
-            r.get_submission_content(3,4,student_id=8);self.assertIn('AND STUDENT_ID=?',fetch.call_args.args[0]);self.assertEqual(fetch.call_args.args[1],(3,4,8))
+            r.get_submission_content(3,4,student_id=8);self.assertIn('AND s.STUDENT_ID=?',fetch.call_args.args[0]);self.assertEqual(fetch.call_args.args[1],(3,4,8))
     def test_staff_view_denies_student_before_service(self):
         from insights.views import OfferingAnalyticsView
         req=APIRequestFactory().get('/');force_authenticate(req,user=LMSPrincipal(17,'fixture','a@b.invalid','STUDENT','ACTIVE',2))

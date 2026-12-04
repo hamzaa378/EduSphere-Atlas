@@ -13,7 +13,7 @@ test('Vue script and API JS parse', () => {
   }
 })
 test('retrieve pending attempt before starting another', () => {
-  assert.match(view, /pending=await api\.quizzes\.pendingAttempt\(quizId\.value\)/)
+  assert.match(view, /pending=await api\.quizzes\.pendingAttempt\(id\)/)
   assert.ok(view.indexOf('pending=await api.quizzes.pendingAttempt') < view.indexOf('const started=await api.quizzes.startAttempt'))
 })
 test('uses secure authenticated pending endpoint', () => {
@@ -31,7 +31,7 @@ test('finalize button and feedback appear for pending attempt', () => {
   assert.match(view, /pendingError\.value=e\.message/)
 })
 test('original quiz content and normal submission flows remain', () => {
-  assert.match(view, /api\.quizzes\.content\(quizId\.value\)/)
+  assert.match(view, /api\.quizzes\.content\(id\)/)
   assert.match(view, /async function submitQuiz\(auto=false\)/)
   assert.match(view, /await api\.quizzes\.submitAttempt\(attemptId\.value\)/)
 })

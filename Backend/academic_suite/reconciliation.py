@@ -113,20 +113,26 @@ def summarize(rows, bands):
     return results
 
 
-def reconcile(user,offering_id,after=None,enrollment_id=None):
+def collect(user,offering_id,after=None,enrollment_id=None,*,whole=False):
+    """Private evidence collector. Whole-cohort mode never returns partial data."""
     oid=_staff(user,offering_id)
     cursor=valid(identifier,after,'after') if after is not None else 0
     eid=valid(identifier,enrollment_id,'enrollment_id') if enrollment_id is not None else None
+    limit=200 if whole else 50
+    if whole and (after is not None or enrollment_id is not None): raise ValueError("Whole-cohort collection cannot be paginated")
     # Scope the roster and assessments before joining student evidence. A page
     # contains at most 50 enrollments and 200 components; the sentinel is explicit.
     roster=fetch_all(f"""SELECT ENROLLMENT_ID FROM {t('ENROLLMENT')}
       WHERE OFFERING_ID=? AND ENROLLMENT_STATUS IN ('ENROLLED','COMPLETED') AND ENROLLMENT_ID>?
-      {'AND ENROLLMENT_ID=?' if eid is not None else ''} ORDER BY ENROLLMENT_ID FETCH FIRST 51 ROWS ONLY""",(oid,cursor,*((eid,) if eid is not None else ())))
+      {'AND ENROLLMENT_ID=?' if eid is not None else ''} ORDER BY ENROLLMENT_ID FETCH FIRST {limit+1} ROWS ONLY""",(oid,cursor,*((eid,) if eid is not None else ())))
     if eid is not None and not roster: raise NotFoundError('Enrollment not found in selected offering.')
-    ids=[int(r['enrollment_id']) for r in roster[:50]]
-    if not ids: return {'offering_id':oid,'students':[],'next_after':None,'note':'Read-only evidence reconciliation.'}
+    if whole and len(roster)>limit: raise BusinessRuleError("Course quality report exceeds 200 enrollments; no partial attainment reported.")
+    ids=[int(r['enrollment_id']) for r in roster[:limit]]
+    if not ids: return {'offering_id':oid,'students':[],'next_after':None,'note':'Read-only evidence reconciliation.'},[]
     components=fetch_all(f"""SELECT c.COMPONENT_ID FROM {t('GRADING_SCHEME')} gs JOIN {t('ASSESSMENT_COMPONENT')} c ON c.SCHEME_ID=gs.SCHEME_ID WHERE gs.OFFERING_ID=? FETCH FIRST 201 ROWS ONLY""",(oid,))
     if not components or len(components)>200: raise BusinessRuleError('Missing or oversized grading scheme; reconciliation unavailable.')
+    component_ids={int(c['component_id']) for c in components}
+    if len(component_ids)!=len(components) or len(set(ids))!=len(ids) or len(ids)*len(components)>10000: raise BusinessRuleError('Duplicate or oversized reconciliation inventory.')
     placeholders=','.join('?' for _ in ids)
     rows=fetch_all(f"""WITH roster AS (SELECT e.ENROLLMENT_ID,e.STUDENT_ID,e.OFFERING_ID FROM {t('ENROLLMENT')} e WHERE e.OFFERING_ID=? AND e.ENROLLMENT_STATUS IN ('ENROLLED','COMPLETED') AND e.ENROLLMENT_ID IN ({placeholders})),
       components AS (SELECT c.* FROM {t('ASSESSMENT_COMPONENT')} c JOIN {t('GRADING_SCHEME')} gs ON gs.SCHEME_ID=c.SCHEME_ID WHERE gs.OFFERING_ID=?),
@@ -144,8 +150,13 @@ def reconcile(user,offering_id,after=None,enrollment_id=None):
       LEFT JOIN {t('ASSIGNMENT')} a ON a.COMPONENT_ID=c.COMPONENT_ID LEFT JOIN {t('ASSIGNMENT_SUBMISSION')} s ON s.SUBMISSION_ID=m.GRADED_SUBMISSION_ID AND s.ASSIGNMENT_ID=a.ASSIGNMENT_ID AND s.STUDENT_ID=r.STUDENT_ID
       LEFT JOIN latest l ON l.ENROLLMENT_ID=r.ENROLLMENT_ID AND l.COMPONENT_ID=c.COMPONENT_ID AND l.RN=1 LEFT JOIN {t('QUIZ')} q ON q.COMPONENT_ID=c.COMPONENT_ID LEFT JOIN best b ON b.ENROLLMENT_ID=r.ENROLLMENT_ID AND b.COMPONENT_ID=c.COMPONENT_ID AND b.RN=1 LEFT JOIN question_totals qt ON qt.GRADING_ID=b.GRADING_ID LEFT JOIN pending p ON p.ENROLLMENT_ID=r.ENROLLMENT_ID AND p.COMPONENT_ID=c.COMPONENT_ID LEFT JOIN {t('COURSE_GRADE')} cg ON cg.ENROLLMENT_ID=r.ENROLLMENT_ID ORDER BY r.ENROLLMENT_ID,c.COMPONENT_ID FETCH FIRST 10001 ROWS ONLY""",(oid,*ids,oid))
     if len(rows)!=len(ids)*len(components) or len(rows)>10000: raise BusinessRuleError('Incomplete or ambiguous reconciliation snapshot. Reload.')
+    actual={(int(r['enrollment_id']),int(r['component_id'])) for r in rows}
+    if len(actual)!=len(rows) or actual!={(i,c) for i in ids for c in component_ids}: raise BusinessRuleError('Roster or component inventory changed during reconciliation. Reload.')
     bands=fetch_all(f"SELECT GRADE_CODE,MIN_PERCENTAGE,MAX_PERCENTAGE,GRADE_POINT FROM {t('GRADE_SCALE')} FETCH FIRST 201 ROWS ONLY",())
     if not bands or len(bands)>200: raise BusinessRuleError('Grade scale unavailable or oversized.')
     students=summarize(rows,bands)
     if {s['enrollment_id'] for s in students}!=set(ids): raise BusinessRuleError('Roster changed during reconciliation. Reload.')
-    return {'offering_id':oid,'students':students,'next_after':ids[-1] if len(roster)>50 else None,'note':'Read-only reconciliation. Review scores may differ from deliberate official marks. No automatic correction.'}
+    return {'offering_id':oid,'students':students,'next_after':ids[-1] if len(roster)>limit else None,'note':'Read-only reconciliation. Review scores may differ from deliberate official marks. No automatic correction.'},rows
+
+def reconcile(user,offering_id,after=None,enrollment_id=None):
+    return collect(user,offering_id,after,enrollment_id)[0]

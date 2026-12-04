@@ -71,3 +71,21 @@ test('cancelled read cannot deliver late success or refresh late unauthorized re
     await assert.rejects(job,e=>e.kind==='cancelled');assert.equal(calls,1)
   }
 })
+
+test('RC3G1 authenticated requests cannot override redirect refusal',async()=>{
+  start();globalThis.fetch=async(url,opts)=>{assert.equal(opts.redirect,'error');assert.equal(auth(opts),'Bearer old');return json(200,{ok:true})}
+  assert.deepEqual(await client.request('/private/',{redirect:'follow'}),{ok:true})
+})
+test('RC3G1 refresh and downloads refuse redirects',async()=>{
+  start();let rotated=false;globalThis.fetch=async(url,opts)=>{
+    assert.equal(opts.redirect,'error')
+    if(url.endsWith('/auth/refresh/')){rotated=true;return json(200,{access:'new',refresh:'r2'})}
+    if(!rotated)return json(401,{})
+    return {ok:true,status:200,blob:async()=>new Blob(['private'])}
+  }
+  assert.equal(await (await client.requestBlob('/download/')).text(),'private');assert.equal(rotated,true)
+})
+test('RC3G1 keepalive revocation refuses redirects',async()=>{
+  start();let options;globalThis.fetch=async(url,opts)=>{options=opts;return json(204,{})}
+  client.revokeCurrentSessionOnExit();assert.equal(options.redirect,'error');assert.equal(options.keepalive,true)
+})

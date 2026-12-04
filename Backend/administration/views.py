@@ -57,6 +57,7 @@ class AdminOfferingInstructorView(APIView):
             request.user.role,
             offering_id,
             request.data.get("instructor_ids"),
+            request.data.get("expected_instructor_ids"),
         )
         return Response({"success": True, "data": result})
 

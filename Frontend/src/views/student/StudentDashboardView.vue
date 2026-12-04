@@ -1,5 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import StudentActionPlan from '../../components/StudentActionPlan.vue'
+import CourseAssistant from '../../components/CourseAssistant.vue'
 import AppShell from '../../components/AppShell.vue'
 import AcademicActionCenter from '../../components/AcademicActionCenter.vue'
 import StatCard from '../../components/StatCard.vue'
@@ -62,6 +64,7 @@ onUnmounted(()=>{alive=false;generation++;window.removeEventListener('edusphere:
         <section class="studio-panel studio-course-panel"><div class="studio-section-heading"><div><span class="studio-section-kicker">YOUR CAMPUS</span><h2>Courses in motion</h2></div><RouterLink to="/catalog" class="studio-small-link">Course catalog ↗</RouterLink></div><p class="studio-section-desc">Pin the subjects you want closest and jump straight back in.</p>
         <div class="studio-course-toolbar"><label class="studio-course-search"><span aria-hidden="true">⌕</span><input v-model="search" placeholder="Find a course or course code…" aria-label="Filter my courses"></label><div class="studio-filter-group"><button type="button" :class="{active:filter==='all'}" @click="filter='all'">All</button><button type="button" :class="{active:filter==='pinned'}" @click="filter='pinned'">★ Pinned</button></div></div>
         <div v-if="visibleCourses.length" class="studio-course-grid"><StudioCourseCard v-for="c in visibleCourses" :key="c.offering_id" :course="c" :pinned="preferences.pins.includes(String(c.offering_id))" @toggle-pin="pin"/></div><div v-else class="studio-soft-empty">{{ activeCourses.length ? 'No courses match your filters.' : 'You have no active classes. Explore the catalog to get started.' }}</div></section>
+        <StudentActionPlan/><CourseAssistant/>
         <StudioPracticeRecommendations/>
         <StudioTopicTrajectory :courses="activeCourses"/>
         <StudioReminderSettings/>

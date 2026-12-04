@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import uuid
 import time
-from quiz.project_bundle import unpack
+from quiz.rc3c_source_validation import strict_unpack as unpack
 from quiz.bounded_transport import bounded_run
 from quiz.structured_assessment import normalize_structured, prepare_answer, canonical
 from quiz.verdict_summary import attach_verdict_counts
@@ -283,8 +283,10 @@ def evaluate_code(raw_config, raw_answer, max_marks, *, instructor_diagnostics=N
         if not getattr(assessment_settings,'QUIZ_JUDGE_STRUCTURED_ASSESSMENTS',False):
             raise JudgeUnavailable('Structured assessment mode requires native acceptance and operator activation.')
     try:
-        answer = json.loads(raw_answer or "null")
-    except (TypeError, ValueError):
+        if not isinstance(raw_answer,str) or _utf8_size(raw_answer)>260000:
+            raise ValueError("Invalid stored answer size")
+        answer = _strict_json(raw_answer)
+    except (TypeError, ValueError, RecursionError):
         return Decimal("0"), False, "Invalid coding submission."
     try:
         answer = validate_submission(answer, config["languages"])

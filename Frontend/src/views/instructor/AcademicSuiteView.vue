@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import AppShell from '../../components/AppShell.vue'
+import GradeComparison from '../../components/GradeComparison.vue'
 import GradebookMatrix from '../../components/GradebookMatrix.vue'
 import AcademicDraftComposer from '../../components/AcademicDraftComposer.vue'
 import { gradebookRows,gradebookCSV } from '../../utils/phase32Academic.js'
@@ -194,6 +195,7 @@ onMounted(()=>{if(isAdmin.value)loadApprovals();else run(loadOfferings)})
             <button v-if="reconciliation.next_after" type="button" class="btn btn-soft" :disabled="reconciliationBusy" @click="loadReconciliation(reconciliation.next_after)">Next 50 enrollments</button>
           </div>
         </details>
+        <GradeComparison v-if="offeringId" :offering="offeringId" />
         <p>View weighted grades without changing or releasing anything. The missing-score policy is explicit.</p>
         <div class="field"><label for="a31-missing">Unrecorded marks</label><select id="a31-missing" class="select" v-model="missingPolicy" :disabled="busy"><option value="exclude">Exclude and normalize recorded weights</option><option value="zero">Count missing as zero</option></select></div>
         <button type="button" class="btn btn-primary" :disabled="busy" @click="showGradebook">Load grade preview</button>

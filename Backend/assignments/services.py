@@ -360,6 +360,11 @@ class AssignmentService:
                 prior = get_idempotent_submission(assignment_id, student_id, key)
                 if prior:
                     return replay_result(prior, digest)
+            if submission['kind']!='CODE':
+                current_assignment=get_assignment(assignment_id)
+                if not current_assignment or current_assignment['component_id']!=assignment['component_id'] or current_assignment['submission_mode']!=assignment['submission_mode'] or current_assignment.get('web_project_mode')!=assignment.get('web_project_mode') or current_assignment['offering_id']!=assignment['offering_id'] or not student_has_assignment_offering(student_id,current_assignment['offering_id']):
+                    raise BusinessRuleError('Assignment access or configuration changed. Reload before submitting.')
+                assignment=current_assignment
             if submission['kind']=='CODE':
                 # Refuse to persist marks from a changed configuration.
                 current_config = get_coding_config(assignment_id)
@@ -398,24 +403,32 @@ class AssignmentService:
     def submission_content(user_role, student_id, instructor_id, assignment_id, submission_id):
         validate_positive_integer(assignment_id, 'assignment_id')
         validate_positive_integer(submission_id, 'submission_id')
+        assignment_id, submission_id = int(assignment_id), int(submission_id)
+        if user_role not in (Roles.STUDENT, Roles.INSTRUCTOR):
+            raise PermissionDeniedError('Role cannot read assignment submissions.')
+        identity = student_id if user_role == Roles.STUDENT else instructor_id
+        try:
+            validate_positive_integer(identity, 'academic identity')
+        except ValidationError:
+            raise PermissionDeniedError('Academic identity required.') from None
         assignment = get_assignment(assignment_id)
         if not assignment:
             raise NotFoundError('Assignment not found.')
         if user_role == Roles.STUDENT:
             if not student_has_assignment_offering(student_id, assignment['offering_id']):
                 raise PermissionDeniedError('Student is not enrolled.')
-        elif user_role == Roles.INSTRUCTOR:
-            if not instructor_owns_offering(instructor_id, assignment['offering_id']):
-                raise PermissionDeniedError('Instructor is not assigned to this offering.')
-        else:
-            raise PermissionDeniedError('Role cannot read assignment submissions.')
-        if user_role == Roles.STUDENT and not student_id:
-            raise PermissionDeniedError('Student identity required.')
-        item = get_submission_content(assignment_id, submission_id, student_id=student_id if user_role == Roles.STUDENT else None)
+        elif not instructor_owns_offering(instructor_id, assignment['offering_id']):
+            raise PermissionDeniedError('Instructor is not assigned to this offering.')
+        # Recheck membership in the same SQL statement that reads private content.
+        item = get_submission_content(assignment_id, submission_id,
+            student_id=student_id if user_role == Roles.STUDENT else None,
+            instructor_id=instructor_id if user_role == Roles.INSTRUCTOR else None)
         if not item:
             raise NotFoundError('Submission not found.')
         if user_role == Roles.STUDENT and int(item['student_id']) != int(student_id):
             raise PermissionDeniedError('Cannot read another student submission.')
+        if item.get('submission_id') != submission_id:
+            raise NotFoundError('Submission not found.')
         return item
 
     @staticmethod

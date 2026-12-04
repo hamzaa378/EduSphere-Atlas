@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
 import AcademicActionCenter from '../../components/AcademicActionCenter.vue'
+import InstitutionAccessReadiness from '../../components/InstitutionAccessReadiness.vue'
 import StatCard from '../../components/StatCard.vue'
 import SectionCard from '../../components/SectionCard.vue'
 import DataTable from '../../components/DataTable.vue'
@@ -29,7 +30,7 @@ onMounted(async () => {
   <AppShell>
     <template #title>Administrator Dashboard</template>
     <div class="page-heading"><div><div class="eyebrow">Administration</div><h1>LMS operational overview</h1><p>Monitor users, classes, enrollments and academic activity across EduSphere.</p></div><div class="page-actions"><RouterLink class="btn btn-soft" to="/admin/management">Academic management</RouterLink><RouterLink class="btn btn-soft" to="/admin/operations">Operations checks</RouterLink><RouterLink class="btn btn-soft" to="/admin/semester-planner">Semester planning</RouterLink><RouterLink class="btn btn-primary" to="/admin/reports">Open reports</RouterLink></div></div>
-    <AcademicActionCenter role="ADMIN"/>
+    <AcademicActionCenter role="ADMIN"/><InstitutionAccessReadiness/>
     <div v-if="error" class="notice notice-error">{{ error }}</div>
     <LoadingState v-if="loading" message="Loading administrative overview…" />
     <template v-else-if="overview">

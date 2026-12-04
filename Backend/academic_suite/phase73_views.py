@@ -57,3 +57,16 @@ class OfficialGroupProposal(ResearchBase):
 class OfficialGroupConsent(ResearchBase):
     def post(self,request,team_id):
         require_enabled();return reply(groups.consent(request.user,team_id,request.data,OracleGroups()))
+
+from accounts.permissions import IsStudent,IsInstructor
+class GroupContributions(ResearchBase):
+    permission_classes=[IsStudent | IsInstructor]
+    def get_permissions(self):
+        if getattr(getattr(self,'request',None),'method',None)=='POST':return [IsStudent()]
+        return super().get_permissions()
+    def get(self,request,team_id):
+        from .rc3b_group_contributions import listing
+        response=reply(listing(request.user,team_id));response['Cache-Control']='private, no-store';return response
+    def post(self,request,team_id):
+        from .rc3b_group_contributions import append
+        return reply(append(request.user,team_id,request.data))

@@ -23,3 +23,6 @@ urlpatterns = [
     path('offerings/<int:offering_id>/trends/', OfferingLearningTrendsView.as_view(), name='insights-learning-trends'),
     path('offerings/<int:offering_id>/integrity/', OfferingIntegrityView.as_view(), name='insights-integrity'),
 ]
+
+from .views import StudentActionPlanView
+urlpatterns += [path('student/action-plan/',StudentActionPlanView.as_view())]

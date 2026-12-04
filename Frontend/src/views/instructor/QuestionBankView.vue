@@ -25,6 +25,7 @@ import { parseQuestionImport, exampleQuestionImport, exampleQuestionCsv } from '
 import {insertAuthoringSnippet,previewBlocks,authorSnippets,validateCodingSamples} from '../../utils/phase24Authoring.js'
 import {reviewQuestion,bankReviewSummary,visibleBankSelection} from '../../utils/phase25BankReview.js'
 
+let importGeneration=0
 const importBatch=ref(null),importPreview=ref(null),importError=ref(''),importBusy=ref(false)
 const pasteImport=ref(''),pasteFormat=ref('csv'),keepDuplicates=ref(false)
 const lastImported=ref([]),removeBusy=ref(false)
@@ -42,26 +43,26 @@ async function removeSavedQuestions(ids){
  removeBusy.value=true;const epoch=getAuthEpoch()
  try{const result=await api.quizzes.removeQuestions(ids.map(Number));if(epoch!==getAuthEpoch())return;lastImported.value=lastImported.value.filter(id=>!result.removed_ids.includes(id));toast.success(`Removed ${result.count} questions.`);await refreshBank()}catch(e){if(epoch===getAuthEpoch())toast.error(e.message||'Unable to remove questions. No partial deletion.')}finally{removeBusy.value=false}
 }
-function clearImport(){cancelImportEdit();importBatch.value=null;importPreview.value=null;importError.value='';pasteImport.value='';keepDuplicates.value=false}
+function clearImport(){importGeneration++;importBusy.value=false;cancelImportEdit();importBatch.value=null;importPreview.value=null;importError.value='';pasteImport.value='';keepDuplicates.value=false}
 function removeImportRows(indices){if(importBusy.value||!importBatch.value)return;cancelImportEdit();const selected=new Set(indices);importBatch.value={questions:importBatch.value.questions.filter((_,i)=>!selected.has(i+1))};importPreview.value=null;importError.value='';if(importBatch.value.questions.length)previewImport();else clearImport()}
 function loadPastedImport(){if(importBusy.value)return;cancelImportEdit();try{importBatch.value=parseQuestionImport('paste.'+pasteFormat.value,pasteImport.value,{allowInvalidRows:true});keepDuplicates.value=false;previewImport()}catch(e){importBatch.value=null;importPreview.value=null;importError.value=e.message}}
 
 async function chooseImport(event){
   if(importBusy.value)return
-  cancelImportEdit();const epoch=getAuthEpoch();importBatch.value=null;importPreview.value=null;importError.value=''
+  cancelImportEdit();const epoch=getAuthEpoch(),ticket=++importGeneration;importBatch.value=null;importPreview.value=null;importError.value=''
   const file=event.target?.files?.[0]
   if(!file)return
   try{
     if(file.size>250_000)throw new Error('Maximum file size is 250 KB.')
-    const content=await file.text();if(epoch!==getAuthEpoch())return
+    const content=await file.text();if(epoch!==getAuthEpoch()||ticket!==importGeneration)return
     importBatch.value=parseQuestionImport(file.name,content,{allowInvalidRows:true});keepDuplicates.value=false;await previewImport()
-  }catch(e){if(epoch===getAuthEpoch())importError.value=e.message}finally{event.target.value=''}
+  }catch(e){if(epoch===getAuthEpoch()&&ticket===importGeneration)importError.value=e.message}finally{event.target.value=''}
 }
 async function previewImport(){
   if(!importBatch.value||importBusy.value)return
-  const epoch=getAuthEpoch();importBusy.value=true;importError.value='';importPreview.value=null
-  try{const result=await api.quizzes.importQuestions({...importBatch.value,dry_run:true});if(epoch===getAuthEpoch())importPreview.value=result}
-  catch(e){if(epoch===getAuthEpoch())importError.value=e.message}finally{importBusy.value=false}
+  const epoch=getAuthEpoch(),ticket=++importGeneration;importBusy.value=true;importError.value='';importPreview.value=null
+  try{const result=await api.quizzes.importQuestions({...importBatch.value,dry_run:true});if(epoch===getAuthEpoch()&&ticket===importGeneration)importPreview.value=result}
+  catch(e){if(epoch===getAuthEpoch()&&ticket===importGeneration)importError.value=e.message}finally{if(ticket===importGeneration)importBusy.value=false}
 }
 async function commitImport(){
   if(!importPreview.value||!importBatch.value||importBusy.value||editingImportRow.value!==null||importPreview.value.errors?.length)return
@@ -69,15 +70,24 @@ async function commitImport(){
   if(collisions&&!keepDuplicates.value){removeImportRows(importPreview.value.duplicates.map(d=>d.row));return}
   const warning=collisions?` ${collisions} rows match questions already visible in your bank. New copies will still be created.`:''
   if(!window.confirm(`Create ${importPreview.value.count} NEW questions? No quizzes will be changed automatically.${warning}`))return
-  const epoch=getAuthEpoch();importBusy.value=true;importError.value=''
+  const epoch=getAuthEpoch(),ticket=++importGeneration;importBusy.value=true;importError.value=''
   try{
     const result=await api.quizzes.importQuestions({...importBatch.value,dry_run:false,
-      acknowledge_duplicates:collisions>0})
-    if(epoch!==getAuthEpoch())return
+      acknowledge_duplicates:collisions>0,preview_token:importPreview.value.preview_token})
+    if(epoch!==getAuthEpoch()||ticket!==importGeneration)return
     lastImported.value=result.created_ids.map(Number);toast.success(`Created ${result.created_ids.length} new questions.`)
     clearImport()
     await refreshBank()
-  }catch(e){if(epoch===getAuthEpoch())importError.value=e.message}finally{importBusy.value=false}
+  }catch(e){if(epoch===getAuthEpoch()&&ticket===importGeneration)importError.value=e.message}finally{if(ticket===importGeneration)importBusy.value=false}
+}
+const exportBusy=ref(false)
+async function exportSelectedQuestions(){
+ const ids=bulkTagIds.value.map(Number),epoch=getAuthEpoch(),ticket=bankGeneration
+ if(exportBusy.value||!ids.length||!window.confirm('Export selected questions including private answers and hidden tests? Keep the file private. Generated variants cannot be exported.'))return
+ exportBusy.value=true
+ try{const data=await api.quizzes.exportQuestions(ids);if(epoch!==getAuthEpoch()||ticket!==bankGeneration)return
+ const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='edusphere_private_question_exchange.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+ }catch(e){if(epoch===getAuthEpoch()&&ticket===bankGeneration)toast.error(e.message||'Export failed.')}finally{exportBusy.value=false}
 }
 function downloadCsvTemplate(){
   const url=URL.createObjectURL(new Blob(['\uFEFF'+exampleQuestionCsv()],{type:'text/csv;charset=utf-8'}))
@@ -487,6 +497,14 @@ function askAttach(){if(!attachForm.question_id||!attachForm.quiz_id){toast.erro
 async function attachQuestion(){confirmAttach.value=false;pending.attach=true;try{await api.quizzes.addQuestion({quiz_id:Number(attachForm.quiz_id),question_id:Number(attachForm.question_id),question_order:Number(attachForm.question_order),question_marks:Number(attachForm.question_marks)});toast.success('Question attached to quiz.')}catch(e){toast.error(e.message)}finally{pending.attach=false}}
 const selectedQuestion = computed(()=>questions.value.find(q=>String(q.question_id)===String(attachForm.question_id)))
 const selectedQuiz = computed(()=>quizzes.value.find(q=>String(q.quiz_id)===String(attachForm.quiz_id)))
+const questionStats=ref(null),statsBusy=ref(false),statsError=ref('')
+async function inspectQuestionStats(quality=false){
+ const id=Number(attachForm.quiz_id),epoch=getAuthEpoch(),ticket=assessmentGeneration
+ if(!id||statsBusy.value)return
+ statsBusy.value=true;statsError.value='';questionStats.value=null
+ const current=()=>epoch===getAuthEpoch()&&ticket===assessmentGeneration&&id===Number(attachForm.quiz_id)
+ try{const r=await (quality?api.quizzes.itemQuality(id):api.quizzes.questionStatistics(id));if(current())questionStats.value=r}catch(e){if(current())statsError.value=e.message||'Statistics unavailable.'}finally{if(current())statsBusy.value=false}
+}
 const assessmentAudit=ref(null), assessmentAuditBusy=ref(false), assessmentAuditError=ref('')
 // Phase37: instructor-only explicit two-step official pool activation.
 const officialDraw=ref(5),officialPreview=ref(null),officialBusy=ref(false),officialMessage=ref('')
@@ -553,9 +571,9 @@ async function inspectAssessment(){
 }
 
 
-watch(()=>attachForm.quiz_id,()=>{showAuthoringLayout.value=false;assessmentGeneration++;assessmentAudit.value=null;assessmentAuditError.value='';assessmentAuditBusy.value=false;publicationChecked.value=[];officialPreview.value=null;officialReviewed.value=false},{flush:'sync'})
-watch(()=>[auth.state.user?.username,auth.state.user?.role],()=>{clearImport();lastImported.value=[];bankGeneration++;quizChoicesGeneration++;assessmentGeneration++;officialGeneration++;clearQuestionDetail();questions.value=[];quizzes.value=[];availableOfferings.value=[];batchIds.value=[];bulkTagIds.value=[];bulkTagPreview.value=null;loading.value=false;bankBusy.value=false;attachForm.quiz_id='';assessmentAudit.value=null;assessmentAuditBusy.value=false;officialPreview.value=null;officialReviewed.value=false;officialBusy.value=false})
-onUnmounted(()=>{bankGeneration++;detailGeneration++;readinessGeneration++;quizChoicesGeneration++;assessmentGeneration++;officialGeneration++})
+watch(()=>attachForm.quiz_id,()=>{showAuthoringLayout.value=false;assessmentGeneration++;questionStats.value=null;statsBusy.value=false;statsError.value='';assessmentAudit.value=null;assessmentAuditError.value='';assessmentAuditBusy.value=false;publicationChecked.value=[];officialPreview.value=null;officialReviewed.value=false},{flush:'sync'})
+watch(()=>[auth.state.user?.username,auth.state.user?.role],()=>{clearImport();lastImported.value=[];bankGeneration++;quizChoicesGeneration++;assessmentGeneration++;questionStats.value=null;statsBusy.value=false;statsError.value='';officialGeneration++;clearQuestionDetail();questions.value=[];quizzes.value=[];availableOfferings.value=[];batchIds.value=[];bulkTagIds.value=[];bulkTagPreview.value=null;loading.value=false;bankBusy.value=false;attachForm.quiz_id='';assessmentAudit.value=null;assessmentAuditBusy.value=false;officialPreview.value=null;officialReviewed.value=false;officialBusy.value=false})
+onUnmounted(()=>{importGeneration++;bankGeneration++;detailGeneration++;readinessGeneration++;quizChoicesGeneration++;assessmentGeneration++;officialGeneration++})
 onMounted(() => {
   void load()
   api.quizzes.languages().then(rows => {
@@ -630,7 +648,7 @@ onMounted(() => {
             <div class="field full"><label>Find question</label><input v-model="attachSearch" class="input" placeholder="Search question text or ID…"/></div><div class="field full"><label>Question</label><select v-model="attachForm.question_id" class="select" required><option value="" disabled>Select question</option><option v-for="q in attachCandidates" :key="q.question_id" :value="q.question_id">{{q.question_text}}</option></select></div>
             <div class="field"><label>Question order</label><input v-model="attachForm.question_order" type="number" min="1" class="input" required /></div><div class="field"><label>Marks</label><input v-model="attachForm.question_marks" type="number" min="0.1" step="0.1" class="input" required /></div>
             <div class="field full"><button class="btn btn-primary" type="submit" :disabled="pending.attach||!quizzes.length">{{pending.attach?'Attaching…':'Attach to quiz'}}</button></div>
-            <div class="field full"><button type="button" class="btn btn-soft" :disabled="!attachForm.quiz_id||assessmentAuditBusy" @click="inspectAssessment">{{assessmentAuditBusy?'Inspecting…':'Check assessment readiness'}}</button><p class="help">This is an advisory review. Official subset selection is configured separately below.</p></div>
+            <div class="field full"><button type="button" class="btn btn-soft" :disabled="!attachForm.quiz_id||assessmentAuditBusy" @click="inspectAssessment">{{assessmentAuditBusy?'Inspecting…':'Check assessment readiness'}}</button><p class="help">This is an advisory review. Official subset selection is configured separately below.</p><button type="button" class="btn btn-soft" :disabled="!attachForm.quiz_id||statsBusy" @click="inspectQuestionStats(false)">Released question statistics</button><button type="button" class="btn btn-soft" :disabled="!attachForm.quiz_id||statsBusy" @click="inspectQuestionStats(true)">Fixed-form item reliability</button><p v-if="statsError" role="alert">{{statsError}}</p><div v-if="questionStats" class="notice notice-info"><p>{{questionStats.basis||questionStats.note}}</p><p v-if="questionStats.minimum_learners">Complete learners: {{questionStats.complete_learners}} · Excluded: {{questionStats.excluded_learners}} · Alpha: {{questionStats.alpha??'Unavailable'}}</p><div style="max-height:240px;overflow:auto" tabindex="0" aria-label="Question statistics"><table class="table"><thead><tr><th>Question</th><th>Samples</th><th>Mean %</th><th v-if="questionStats.minimum_learners">Item-rest correlation</th></tr></thead><tbody><tr v-for="r in questionStats.items" :key="r.question_id"><td>{{r.question_order}}</td><td>{{r.sample_count??questionStats.complete_learners}}</td><td>{{r.mean_percent??'Unavailable'}}</td><td v-if="questionStats.minimum_learners">{{r.item_rest_correlation??'Unavailable'}}</td></tr></tbody></table></div></div></div>
             <div v-if="isOfficialQuiz" class="field full" style="padding:15px;border:1px solid var(--border-color,#cbd5e1);border-radius:12px" aria-label="Official randomized assessment forms">
               <strong>Official randomized forms · instructor review required</strong>
               <p class="help">Equal-mark single-choice, multiple-choice and true/false questions are supported. Each attempt receives the same number of questions of each type. Disable the subset before changing its membership. The drawn score must exactly match the assessment component maximum. Existing student attempts and grade records are never rewritten. Manual difficulty-equivalence review is still required.</p>
@@ -654,11 +672,11 @@ onMounted(() => {
           </form>
         </SectionCard>
       </div>
-      <SectionCard id="bank-import" title="Bulk question import" subtitle="Add up to 50 objective or coding questions together. Preview and repair rows before saving.">
+      <SectionCard id="bank-import" title="Bulk question import" subtitle="Add up to 50 questions of any supported static type together. Preview and repair rows before saving.">
         <div class="form-grid">
-          <div class="field full"><label for="question-import-file">Question file (.csv or .json)</label><input id="question-import-file" class="input" type="file" accept=".csv,.json,text/csv,application/json" :disabled="importBusy" @change="chooseImport"/><p class="help">CSV accepts reordered headers, optional topics, 2–12 choices and multiple answers such as A;C. Use TRUE or FALSE for rows without options. JSON also supports coding tests.</p></div>
+          <div class="field full"><label for="question-import-file">Question file (.csv or .json)</label><input id="question-import-file" class="input" type="file" accept=".csv,.json,text/csv,application/json" :disabled="importBusy" @change="chooseImport"/><p class="help">CSV accepts reordered headers, optional topics, 2–12 choices and multiple answers such as A;C. Use TRUE or FALSE for rows without options. JSON supports all ten static question types, including coding, numerical, ordering and matching.</p></div>
           <div class="field full"><label for="paste-question-import">Or paste CSV / JSON</label><select v-model="pasteFormat" class="select" :disabled="importBusy"><option value="csv">CSV</option><option value="json">JSON</option></select><textarea id="paste-question-import" v-model="pasteImport" class="textarea" rows="4" :disabled="importBusy" placeholder="Paste questions here"/><button type="button" class="btn btn-secondary" :disabled="importBusy||!pasteImport.trim()" @click="loadPastedImport">Load and preview pasted questions</button></div>
-          <div class="field full" style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn btn-secondary" @click="downloadCsvTemplate">Download MCQ CSV template</button><button type="button" class="btn btn-secondary" @click="downloadImportExample">Download JSON example</button><button type="button" class="btn btn-secondary" :disabled="!importBatch||importBusy" @click="previewImport">Validate / preview</button><button type="button" class="btn btn-primary" :disabled="!importPreview||importBusy||editingImportRow!==null||!!importPreview.errors?.length||(!keepDuplicates&&!!importPreview.duplicates?.length)" @click="commitImport">{{importBusy?'Working…':'Create '+(importPreview?.count||0)+' questions'}}</button><button type="button" class="btn btn-soft" :disabled="importBusy||!importBatch" @click="clearImport">Clear batch</button></div>
+          <div class="field full" style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn btn-secondary" @click="downloadCsvTemplate">Download MCQ CSV template</button><button type="button" class="btn btn-secondary" @click="downloadImportExample">Download JSON example</button><button type="button" class="btn btn-secondary" :disabled="!bulkTagIds.length||exportBusy" @click="exportSelectedQuestions">Export selected bank questions (private)</button><button type="button" class="btn btn-secondary" :disabled="!importBatch||importBusy" @click="previewImport">Validate / preview</button><button type="button" class="btn btn-primary" :disabled="!importPreview||importBusy||editingImportRow!==null||!!importPreview.errors?.length||(!keepDuplicates&&!!importPreview.duplicates?.length)" @click="commitImport">{{importBusy?'Working…':'Create '+(importPreview?.count||0)+' questions'}}</button><button type="button" class="btn btn-soft" :disabled="importBusy||!importBatch" @click="clearImport">Clear batch</button></div>
         </div>
         <div v-if="lastImported.length" class="notice notice-info">Last import: {{lastImported.length}} questions. <button class="btn btn-secondary" type="button" :disabled="removeBusy||importBusy" @click="removeSavedQuestions(lastImported)">Remove last import</button></div>
         <p v-if="importError" role="alert" class="notice notice-error">{{importError}}</p>
@@ -784,7 +802,7 @@ onMounted(() => {
           <div class="toolbar"><button type="button" class="btn btn-secondary" :disabled="reference.busy||codingSaving||codingDirty||!reference.code.trim()||!detail.coding_config" @click="validateReference">{{reference.busy?'Checking…':'Validate reference against all tests'}}</button></div>
           <div v-if="reference.result" class="notice" :class="reference.result.all_passed?'notice-success':'notice-error'" role="status"><strong>{{reference.result.all_passed?'All saved cases passed':'Some saved cases failed'}}</strong> · {{reference.result.weighted_percent}}% · {{reference.result.summary}}</div>
           <p v-if="codingDirty" class="help">Save the changed test configuration before checking a reference.</p>
-          <p v-if="reference.result?.configuration_readiness?.conflicting_exact_case_groups?.length" role="alert" class="notice notice-error">Some cases repeat an input with conflicting exact expected results. Review the private configuration before publication.</p><p v-if="reference.result?.configuration_readiness?.public_cases===0" class="help">No public examples are configured.</p><div v-if="reference.result?.diagnostics_available" class="table-wrap">
+          <p v-if="reference.result?.configuration_readiness?.conflicting_exact_case_groups?.length" role="alert" class="notice notice-error">Some cases repeat an input with conflicting exact expected results. Review the private configuration before publication.</p><p v-if="reference.result?.configuration_readiness?.dominant_case" role="status" class="help">One test contributes more than half of the total grading weight. Review the intended partial-credit policy.</p><p v-if="reference.result?.configuration_readiness" class="help">Distinct inputs: {{reference.result.configuration_readiness.distinct_input_count}} · Public weight: {{reference.result.configuration_readiness.public_weight}} · Hidden weight: {{reference.result.configuration_readiness.hidden_weight}}</p><p v-if="reference.result?.configuration_readiness?.public_cases===0" class="help">No public examples are configured.</p><div v-if="reference.result?.diagnostics_available" class="table-wrap">
             <table class="table"><caption>Saved test diagnostics — instructor only</caption><thead><tr><th>Case</th><th>Visibility</th><th>Outcome</th><th>Earned weight</th></tr></thead><tbody><tr v-for="row in reference.result.case_results" :key="row.case_number"><td>{{row.case_number}}</td><td>{{row.hidden?'Hidden':'Public'}}</td><td>{{row.outcome.replaceAll('_',' ')}}</td><td>{{row.earned_weight}} / {{row.weight}}</td></tr></tbody></table>
           </div>
           <p v-else-if="reference.result" class="help">This judge returned aggregate results only; per-case diagnostics require comparison protocol 3.</p>

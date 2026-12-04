@@ -68,8 +68,8 @@ def _offering_access(user, offering_id, *, edit=False, student_write=False):
     return oid
 
 
-def _module(module_id):
-    row = fetch_one(f'SELECT MODULE_ID,OFFERING_ID,STATUS,SORT_ORDER,PREREQUISITE_MODULE_ID FROM {table("EDU18_MODULE")} WHERE MODULE_ID=?',
+def _module(module_id, *, lock=False):
+    row = fetch_one(f'SELECT MODULE_ID,OFFERING_ID,STATUS,SORT_ORDER,PREREQUISITE_MODULE_ID FROM {table("EDU18_MODULE")} WHERE MODULE_ID=?' + (' FOR UPDATE' if lock else ''),
                     (positive(module_id, 'module_id'),))
     if not row:
         raise NotFoundError('Module not found.')
@@ -212,8 +212,17 @@ def _send_module_notifications(offering_id, module_id, title):
 
 
 def update_module(user, module_id, payload):
-    current = _module(module_id)
-    oid = _offering_access(user, current['offering_id'], edit=True)
+    initial = _module(module_id)
+    oid = _offering_access(user, initial['offering_id'], edit=True)
+    with oracle_transaction():
+        current = _module(module_id, lock=True)
+        if int(current['offering_id']) != oid:
+            raise PermissionDeniedError('Module scope changed.')
+        _offering_access(user,oid,edit=True)
+        return _update_locked_module(user,module_id,payload,current,oid)
+
+
+def _update_locked_module(user,module_id,payload,current,oid):
     if not isinstance(payload, dict):
         raise ValidationError('Module update must be an object.')
     if current['status'] == 'PUBLISHED' and ('publish_at' in payload or 'prerequisite_module_id' in payload):
@@ -379,7 +388,15 @@ def update_lesson(user, lesson_id, payload):
     if not fields:
         raise ValidationError('No supported lesson fields supplied.')
     fields.append('UPDATED_AT=SYSTIMESTAMP')
-    execute(f'UPDATE {table("EDU18_LESSON")} SET {",".join(fields)} WHERE LESSON_ID=?', (*values,lid))
+    with oracle_transaction():
+        # Lock the same parent row used by publishing and lesson creation.
+        parent=fetch_one(f'''SELECT m.MODULE_ID,m.OFFERING_ID,m.STATUS FROM {table('EDU18_MODULE')} m
+            WHERE m.MODULE_ID=(SELECT l.MODULE_ID FROM {table('EDU18_LESSON')} l WHERE l.LESSON_ID=?) FOR UPDATE''',(lid,))
+        if not parent or int(parent['offering_id'])!=int(lesson['offering_id']) or parent['status']!='DRAFT':
+            raise BusinessRuleError('Lesson is no longer in an editable draft module.')
+        _offering_access(user,parent['offering_id'],edit=True)
+        changed=execute(f'UPDATE {table("EDU18_LESSON")} SET {",".join(fields)} WHERE LESSON_ID=? AND MODULE_ID=?', (*values,lid,int(parent['module_id'])))
+        if changed!=1:raise BusinessRuleError('Lesson changed before saving.')
     return {'updated':True}
 
 
@@ -728,6 +745,8 @@ def copy_learning_path(user, target_offering_id, payload):
     with oracle_transaction():
         # Serialize destination writes with create_module/clone_module.
         fetch_one(f'SELECT OFFERING_ID FROM {table("COURSE_OFFERING")} WHERE OFFERING_ID=? FOR UPDATE',(target,))
+        _offering_access(user,source)
+        _offering_access(user,target,edit=True)
         modules,lessons,by_module=inspect()
         new_by_old={}
         for index,module in enumerate(modules):

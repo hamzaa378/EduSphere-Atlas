@@ -94,3 +94,10 @@ class CourseReconciliation(PrivateAcademicView):
     def get(self,request,offering_id):
         from .reconciliation import reconcile
         return success_response(data=reconcile(request.user,offering_id,request.query_params.get("after")))
+
+class GradeComparison(PrivateAcademicView):
+    permission_classes=[IsInstructor | IsAdmin]
+    def post(self,request,offering_id):
+        from .rc3d_grade_compare import compare
+        from exams.repository import instructor_owns_offering
+        return success_response(data=compare(request.user,offering_id,request.data,instructor_owns_offering))

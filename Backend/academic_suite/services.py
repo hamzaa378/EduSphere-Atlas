@@ -459,6 +459,8 @@ def course_reuse(user,source_id,target_id,dry_run=True,include_learning=False,in
     with oracle_transaction():
         for oid in sorted([source,target]):
             fetch_one(f'''SELECT OFFERING_ID FROM {t('COURSE_OFFERING')} WHERE OFFERING_ID=? FOR UPDATE''',(oid,))
+        _offering_access(user,source)
+        _teacher(user,target)
         sch,cs=inspect()
         cloned=_reusable_private_drafts(user,source,target) if include_assessment_drafts else []
         _lock_draft_questions(cloned)

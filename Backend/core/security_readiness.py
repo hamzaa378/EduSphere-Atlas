@@ -29,5 +29,14 @@ def report():
     add('operational_state','configured' if configured() else 'disabled','Private single-host state; verify path ACL, backup and restore separately.')
     add('assigned_peer_reviews','configured' if getattr(settings,'RC2E_ASSIGNED_REVIEWS_ENABLED',False) and configured() else 'review' if getattr(settings,'RC2E_ASSIGNED_REVIEWS_ENABLED',False) else 'disabled','Optional private single-host formative review state; no official grades.')
     add('admin_reauthentication','configured' if getattr(settings,'JWT_ADMIN_REAUTH_MINUTES',0)>0 else 'disabled','Initial sign-in freshness, not refresh freshness.')
+    add('versioned_course_resources','review' if getattr(settings,'RC3A_RESOURCE_LIBRARY_ENABLED',False) else 'disabled','Candidate schema and native Oracle acceptance required; no database probe performed.')
+    queue=getattr(settings,'RC3C_LAB_QUEUE_ENABLED',False)
+    add('practice_job_queue','review' if queue else 'disabled','Private single-host practice queue; worker, ACL and native acceptance required.')
+    from .rc3g3_infrastructure import redis_configuration
+    for label,setting in [('auth_redis_transport','AUTH_REDIS_URL'),('judge_redis_transport','QUIZ_JUDGE_REDIS_URL')]:
+        info=redis_configuration(getattr(settings,setting,''))
+        add(label,info['state'],'Transport and credential configuration only; verify ACL, persistence, failover and replay safety separately.')
+    add('operator_recovery','review','Operator-assisted only; independent identity verification and coordinated MFA recovery required.')
+    add('security_review','configured' if configured() else 'disabled','Single-host aggregate review queue; operator refresh required.')
     add('native_acceptance','not_verified','Oracle, Redis, Docker, browser and dependency evidence must be verified separately.')
     return {'checks':checks,'session_days':{'staff_and_student':getattr(settings,'JWT_ABSOLUTE_SESSION_DAYS',30),'administrator':getattr(settings,'JWT_ADMIN_SESSION_DAYS',1)},'note':'Configuration report only. No secrets, paths, URLs or live service probes.'}

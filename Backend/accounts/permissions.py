@@ -1,4 +1,5 @@
 from rest_framework.permissions import BasePermission, IsAuthenticated
+from .principal_policy import valid_principal
 
 
 class HasRole(BasePermission):
@@ -6,11 +7,7 @@ class HasRole(BasePermission):
 
     def has_permission(self, request, view):
         user = getattr(request, "user", None)
-        return bool(
-            user
-            and getattr(user, "is_authenticated", False)
-            and getattr(user, "role", None) in self.allowed_roles
-        )
+        return valid_principal(user, self.allowed_roles)
 
 
 class IsStudent(HasRole):
@@ -31,4 +28,4 @@ class IsInstructorOrAdmin(HasRole):
 
 class IsAcademicPrincipal(IsAuthenticated):
     def has_permission(self,request,view):
-        return super().has_permission(request,view) and getattr(request.user,'role',None) in ('STUDENT','INSTRUCTOR','ADMIN')
+        return valid_principal(getattr(request, 'user', None))

@@ -4,6 +4,9 @@ Dry-run and commit run the same validation. All imported questions are new,
 unattached author-owned questions; never import grading or student responses.
 """
 import re
+import hashlib, json, hmac
+from django.conf import settings
+from .rc3b_exchange import TYPES, EXTRA_TYPES, extra_config, persist_extra
 from core.exceptions import ValidationError
 from core.constants import Roles
 from accounts.authorization import require_role
@@ -34,8 +37,8 @@ def normalize_import(payload):
         if 'import_row_error' in item:
             raise ValidationError(f'Row {n}: CSV row could not be parsed; remove or correct it before importing.')
         kind = item.get('question_type', 'MCQ_SINGLE')
-        if kind not in ('MCQ_SINGLE', 'MCQ_MULTI', 'TRUE_FALSE', 'CODING'):
-            raise ValidationError(f'Row {n}: supported imports are MCQ_SINGLE, MCQ_MULTI, TRUE_FALSE and CODING.')
+        if kind not in TYPES:
+            raise ValidationError(f'Row {n}: unsupported question type.')
         text = item.get('question_text')
         if not isinstance(text, str) or not 1 <= len(text.strip()) <= MAX_TEXT:
             raise ValidationError(f'Row {n}: question_text must be 1–12000 characters.')
@@ -69,6 +72,8 @@ def normalize_import(payload):
             if correct not in ('YES', 'NO'):
                 raise ValidationError(f'Row {n}: true_false_correct must be YES or NO.')
             normal['true_false_correct'] = correct
+        elif kind in EXTRA_TYPES:
+            normal.update(extra_config(kind,item))
         else:
             try:
                 normal['coding_config'] = validate_config(item.get('coding_config'))
@@ -117,13 +122,16 @@ def run_import(user, payload):
                   if question_fingerprint(q['question_type'],q['question_text']) in existing]
     result = {'count': len(prepared), 'duplicates':duplicates, 'errors':errors,
               'types': {kind: sum(x['question_type'] == kind for x in prepared)
-               for kind in ('MCQ_SINGLE', 'MCQ_MULTI', 'TRUE_FALSE', 'CODING')},
+               for kind in TYPES},
               'preview': [{'row': i, 'question_type': q['question_type'], 'question_text': q['question_text'][:180],
                            'topic': q['topic'], 'option_count': len(q.get('options', [])),
                            'coding_test_count': len(q.get('coding_config', {}).get('tests', []))}
                           for i, q in zip(source_rows,prepared)]}
     if dry_run:
-        return {**result, 'dry_run': True, 'created_ids': []}
+        return {**result, 'dry_run': True, 'created_ids': [], 'preview_token': preview_token(user,prepared) if not errors else None}
+    token=payload.get('preview_token')
+    if token is not None and (not isinstance(token,str) or not hmac.compare_digest(token,preview_token(user,prepared))):
+        raise ValidationError('Question batch changed after preview. Validate again.')
     if duplicates and payload.get('acknowledge_duplicates') is not True:
         raise ValidationError('Some questions already exist in your bank. Review the duplicate warnings and explicitly acknowledge duplicates before creating new copies.')
     ids = []
@@ -137,8 +145,14 @@ def run_import(user, payload):
                 coding_config=q.get('coding_config'),
             )
             qid = int(created['question_id'])
+            persist_extra(QuizService,user,qid,q)
             if q['topic']:
                 QuizService.configure_question_topic(user.role, qid, user.instructor_id,
                                                     user.user_id, q['topic'])
             ids.append(qid)
     return {**result, 'dry_run': False, 'created_ids': ids}
+
+
+def preview_token(user,prepared):
+    body=json.dumps([str(user.user_id),prepared],sort_keys=True,ensure_ascii=False,separators=(',',':'),allow_nan=False,default=str).encode('utf-8')
+    return hmac.new(settings.SECRET_KEY.encode(),b'rc3b-question-import:'+body,hashlib.sha256).hexdigest()

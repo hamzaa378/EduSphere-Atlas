@@ -376,6 +376,15 @@
     ]
   },
   {
+    "route": "api/academic-suite/offerings/<int:offering_id>/grade-comparison/",
+    "method": "POST",
+    "view": "GradeComparison",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
     "route": "api/academic-suite/offerings/<int:offering_id>/grade-moderation/",
     "method": "GET",
     "view": "GradeModeration",
@@ -406,6 +415,15 @@
     "route": "api/academic-suite/offerings/<int:offering_id>/outcome-plan/",
     "method": "PUT",
     "view": "OfferingPlan",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/offerings/<int:offering_id>/published-quality/",
+    "method": "GET",
+    "view": "PublishedCourseQuality",
     "allowed": [
       "INSTRUCTOR",
       "ADMIN"
@@ -463,6 +481,23 @@
       "STUDENT",
       "INSTRUCTOR",
       "ADMIN"
+    ]
+  },
+  {
+    "route": "api/academic-suite/official-groups/<int:team_id>/contributions/",
+    "method": "GET",
+    "view": "GroupContributions",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/academic-suite/official-groups/<int:team_id>/contributions/",
+    "method": "POST",
+    "view": "GroupContributions",
+    "allowed": [
+      "STUDENT"
     ]
   },
   {
@@ -1556,6 +1591,41 @@
     ]
   },
   {
+    "route": "api/collaboration/offerings/<int:offering_id>/practice-reviews/",
+    "method": "GET",
+    "view": "PracticeReviewsView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/practice-reviews/",
+    "method": "POST",
+    "view": "PracticeReviewsView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/practice-reviews/<int:review_id>/",
+    "method": "GET",
+    "view": "PracticeReviewView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/practice-reviews/<int:review_id>/",
+    "method": "POST",
+    "view": "PracticeReviewView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
     "route": "api/collaboration/offerings/<int:offering_id>/study-items/",
     "method": "POST",
     "view": "StudyItemsView",
@@ -1570,6 +1640,24 @@
     "method": "POST",
     "view": "TeamsView",
     "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/topic-follows/",
+    "method": "GET",
+    "view": "TopicFollowsView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/collaboration/offerings/<int:offering_id>/topic-follows/<int:post_id>/",
+    "method": "PUT",
+    "view": "TopicFollowView",
+    "allowed": [
+      "STUDENT",
       "INSTRUCTOR"
     ]
   },
@@ -2072,6 +2160,14 @@
     ]
   },
   {
+    "route": "api/insights/student/action-plan/",
+    "method": "GET",
+    "view": "StudentActionPlanView",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
     "route": "api/instructor/offerings/",
     "method": "GET",
     "view": "InstructorOfferingsView",
@@ -2220,6 +2316,14 @@
     ]
   },
   {
+    "route": "api/learning/offerings/<int:offering_id>/export-template/",
+    "method": "GET",
+    "view": "TemplateExportView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
     "route": "api/learning/offerings/<int:offering_id>/goal/",
     "method": "GET",
     "view": "StudyGoalView",
@@ -2239,6 +2343,14 @@
     "route": "api/learning/offerings/<int:offering_id>/import-blueprint/",
     "method": "POST",
     "view": "LearningBlueprintImportView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/learning/offerings/<int:offering_id>/learner-preview/",
+    "method": "GET",
+    "view": "LearnerPreviewView",
     "allowed": [
       "INSTRUCTOR"
     ]
@@ -2265,6 +2377,51 @@
     "route": "api/learning/offerings/<int:offering_id>/progress-report/",
     "method": "GET",
     "view": "LearningProgressReportView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/learning/offerings/<int:offering_id>/resources/",
+    "method": "GET",
+    "view": "ResourceLibraryView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/learning/offerings/<int:offering_id>/resources/",
+    "method": "POST",
+    "view": "ResourceLibraryView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/learning/offerings/<int:offering_id>/resources/<int:resource_id>/change/",
+    "method": "POST",
+    "view": "ResourceChangeView",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/learning/offerings/<int:offering_id>/resources/<int:resource_id>/download/",
+    "method": "GET",
+    "view": "ResourceDownloadView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/learning/offerings/<int:offering_id>/resources/<int:resource_id>/history/",
+    "method": "GET",
+    "view": "ResourceHistoryView",
     "allowed": [
       "INSTRUCTOR",
       "ADMIN"
@@ -2449,6 +2606,15 @@
     ]
   },
   {
+    "route": "api/quizzes/<int:quiz_id>/item-quality/",
+    "method": "GET",
+    "view": "QuizItemQualityView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
     "route": "api/quizzes/<int:quiz_id>/official-pool/",
     "method": "POST",
     "view": "QuizOfficialPoolView",
@@ -2486,6 +2652,15 @@
     "route": "api/quizzes/<int:quiz_id>/pool/questions/<int:question_id>/",
     "method": "DELETE",
     "view": "QuizPoolQuestionView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/<int:quiz_id>/question-statistics/",
+    "method": "GET",
+    "view": "QuizQuestionStatisticsView",
     "allowed": [
       "INSTRUCTOR",
       "ADMIN"
@@ -2789,6 +2964,15 @@
     ]
   },
   {
+    "route": "api/quizzes/questions/export/",
+    "method": "POST",
+    "view": "QuestionExchangeView",
+    "allowed": [
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
     "route": "api/quizzes/questions/import/",
     "method": "POST",
     "view": "QuestionBulkImportView",
@@ -2840,6 +3024,42 @@
     "allowed": [
       "INSTRUCTOR",
       "ADMIN"
+    ]
+  },
+  {
+    "route": "api/quizzes/studio/jobs/",
+    "method": "GET",
+    "view": "LabQueueView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/quizzes/studio/jobs/",
+    "method": "POST",
+    "view": "LabQueueView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/quizzes/studio/jobs/<uuid:job_id>/",
+    "method": "DELETE",
+    "view": "LabJobView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/quizzes/studio/jobs/<uuid:job_id>/",
+    "method": "GET",
+    "view": "LabJobView",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
     ]
   },
   {
@@ -2898,6 +3118,137 @@
     "view": "StudentDashboardView",
     "allowed": [
       "STUDENT"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/calendar/",
+    "method": "GET",
+    "view": "Calendar",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/capabilities/",
+    "method": "GET",
+    "view": "TeachingCapabilities",
+    "allowed": [
+      "STUDENT",
+      "INSTRUCTOR",
+      "ADMIN"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/cartridge/preview/",
+    "method": "POST",
+    "view": "CartridgePreview",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/offerings/<int:offering_id>/archive-preview/",
+    "method": "GET",
+    "view": "ArchivePreview",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/offerings/<int:offering_id>/assistant/",
+    "method": "GET",
+    "view": "AssistantOverview",
+    "allowed": [
+      "STUDENT"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/offerings/<int:offering_id>/bulk-schedule/",
+    "method": "POST",
+    "view": "BulkSchedule",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/offerings/<int:offering_id>/cartridge/",
+    "method": "GET",
+    "view": "Cartridge",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/offerings/<int:offering_id>/library/",
+    "method": "GET",
+    "view": "TeachingLibrary",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/offerings/<int:offering_id>/library/",
+    "method": "POST",
+    "view": "TeachingLibrary",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/offerings/<int:offering_id>/library/snapshot/",
+    "method": "POST",
+    "view": "LibrarySnapshot",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/offerings/<int:offering_id>/support/",
+    "method": "GET",
+    "view": "CourseSupport",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/offerings/<int:offering_id>/support/",
+    "method": "PUT",
+    "view": "CourseSupport",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/overview/",
+    "method": "GET",
+    "view": "InstructorOverview",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/qti/export/",
+    "method": "POST",
+    "view": "QtiExport",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/qti/preview/",
+    "method": "POST",
+    "view": "QtiPreview",
+    "allowed": [
+      "INSTRUCTOR"
+    ]
+  },
+  {
+    "route": "api/teaching/v1/sso-readiness/",
+    "method": "GET",
+    "view": "SsoReadiness",
+    "allowed": [
+      "ADMIN"
     ]
   },
   {
